@@ -6,6 +6,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
+from itertools import groupby
 import json
 from pathlib import Path
 import re
@@ -18,6 +19,12 @@ from src.core.fixed_point import PRICE_SCALE, price_from_str
 
 CHINA_TIME = timezone(timedelta(hours=8))
 PERIOD_CODES = {"5m": 5, "15m": 15, "30m": 30, "60m": 60, "1d": 240}
+CHART_PERIODS = {
+    "15m": ("15m", "5m"),
+    "30m": ("30m", "15m", "5m"),
+    "1h": ("60m", "30m", "15m", "5m"),
+    "1d": ("1d",),
+}
 SOURCE = "新浪财经"
 ENDPOINTS = (
     "https://quotes.sina.cn/cn/api/json_v2.php/CN_MarketDataService.getKLineData",
@@ -45,6 +52,16 @@ class HistoricalBar:
             "low": self.low / PRICE_SCALE, "close": self.close / PRICE_SCALE,
             "volume": self.volume,
         }
+
+
+def historical_bucket_end(stamp: int, interval: str) -> int:
+    """Align end-stamped A-share bars to a target period within the trading session."""
+    local_second = (stamp + 8 * 3600) % 86400
+    if interval == "1d":
+        return stamp - local_second + 15 * 3600
+    seconds = 3600 if interval == "1h" else PERIOD_CODES[interval] * 60
+    offset = 1800 if interval == "1h" and local_second <= 11 * 3600 + 1800 else 0
+    return (stamp - offset - 1) // seconds * seconds + seconds + offset
 
 
 def validate_selection(symbols: list[str], period: str, start: date, end: date) -> list[str]:
@@ -153,6 +170,46 @@ class HistoryStore:
             {"period": period, "symbol": symbol, "name": name, **coverage(count, first, last)}
             for period, symbol, name, count, first, last in rows
         ]
+
+    def chart_bars(self, symbol: str, interval: str, before: int, limit: int) -> list[dict]:
+        """Read completed candles, filling missing target periods from finer cached candles."""
+        if not self.path.is_file():
+            return []
+        periods = CHART_PERIODS[interval]
+        target_period = periods[0]
+        seconds = 86400 if interval == "1d" else PERIOD_CODES[target_period] * 60
+        candles: dict[int, HistoricalBar] = {}
+        with closing(sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True)) as db, db:
+            for period in periods:
+                source_seconds = PERIOD_CODES[period] * 60
+                count = 1 if period == target_period else seconds // source_seconds
+                rows = db.execute("""
+                    SELECT ts, open, high, low, close, volume
+                    FROM bars
+                    WHERE symbol = ? AND period = ? AND ts <= ?
+                    ORDER BY ts DESC LIMIT ?
+                """, (symbol, period, before, (limit + 2) * count)).fetchall()
+                if period == target_period:
+                    candles.update((row[0], HistoricalBar(symbol, *row)) for row in rows)
+                    continue
+                groups = groupby(reversed(rows), key=lambda row: historical_bucket_end(row[0], interval))
+                for end, group in groups:
+                    if end in candles or end > before:
+                        continue
+                    bars = list(group)
+                    # An incomplete period can be present at the edge of a download.
+                    expected = range(end - seconds + source_seconds, end + 1, source_seconds)
+                    if [row[0] for row in bars] != list(expected):
+                        continue
+                    candles[end] = HistoricalBar(
+                        symbol, end, bars[0][1], max(row[2] for row in bars),
+                        min(row[3] for row in bars), bars[-1][4], sum(row[5] for row in bars),
+                    )
+        result = []
+        for end in sorted(candles)[-limit:]:
+            start = end - (15 * 3600 if interval == "1d" else seconds)
+            result.append({**candles[end].to_dict(), "time": start, "end_time": end})
+        return result
 
     def load(self, symbols: list[str], period: str, start: date, end: date) -> tuple[dict[str, str], list[HistoricalBar]]:
         symbols = validate_selection(symbols, period, start, end)

@@ -151,7 +151,6 @@
     .market-stack { grid-area: market; display: flex; flex-direction: column; min-width: 0; }
     .depth-panel { grid-area: depth; display: flex; flex-direction: column; }
     .ticket-panel { grid-area: ticket; display: flex; flex-direction: column; }
-    .blotter-dock { grid-area: blotter; min-width: 0; }
 
     .panel {
       min-width: 0; border: 1px solid var(--line); border-radius: var(--radius);
@@ -186,9 +185,11 @@
     #insTime { margin-left: auto; }
     .chart-wrap { padding: 4px 8px 6px; flex: 1 1 auto; }
     canvas { display: block; width: 100%; height: 218px; }
-    #klineCanvas { height: 392px; }
+    #klineCanvas { height: 392px; touch-action: pan-y; }
     .kline-stage { position: relative; }
     .kline-stage[data-ready] #klineCanvas { cursor: crosshair; }
+    .kline-stage[data-dragging] #klineCanvas { cursor: grabbing; }
+    .kline-history-status { color: var(--muted); font-size: 11.5px; padding: 4px 12px 0; }
     .panel-header .kline-periods { gap: 2px 12px; flex-wrap: wrap; }
     .kline-periods button { white-space: nowrap; }
     .kline-cursor { position: absolute; inset: 0; pointer-events: none; }
@@ -300,11 +301,22 @@
     .btn-submit-buy:hover:not(:disabled), .btn-submit-sell:hover:not(:disabled) { opacity: .88; }
 
     /* Bottom Blotter Dock (委托 / 成交 / 资产 / 策略盯盘 / 冲击与快照) */
+    .blotter-dock {
+      grid-area: blotter; display: flex; flex-direction: column; height: 360px; overflow: hidden;
+    }
     .blotter-header {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px 16px;
-      padding: 0 13px; min-height: 42px; border-bottom: 1px solid var(--rule); flex-wrap: wrap;
+      display: grid; flex: 0 0 auto; grid-template-columns: minmax(0, 1fr) max-content;
+      align-items: center; column-gap: 16px; min-height: 42px;
+      padding: 0 13px; border-bottom: 1px solid var(--rule);
     }
     .blotter-tabs { display: flex; align-items: stretch; gap: 18px; overflow-x: auto; }
+    .blotter-header .account-values { flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; }
+    .blotter-pane { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; }
+    .blotter-pane > .blotter-toolbar, .blotter-pane > .asset-kpi-row { flex: 0 0 auto; }
+    .blotter-pane > .table-wrap, .blotter-settings { scrollbar-gutter: stable; overflow-anchor: none; }
+    .blotter-pane > .table-wrap { flex: 1 1 0; min-height: 0; }
+    .blotter-settings { display: block; overflow: auto; }
+    .blotter-settings .snap-list { max-height: none; overflow: visible; }
     .count-pill {
       display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px;
       padding: 0 5px; border-radius: 999px; background: rgba(166, 170, 242, .16); color: var(--accent); font-size: 11px; margin-left: 4px;
@@ -562,6 +574,7 @@
       .kpi-card:nth-child(n+4) { border-top: 1px solid var(--rule); }
       .asset-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .sim-dock-grid { grid-template-columns: minmax(0, 1fr); }
+      .blotter-header { grid-template-columns: minmax(0, 1fr); row-gap: 5px; padding-bottom: 5px; }
     }
     @media (max-width: 640px) {
       .topbar-inner, .workspace { padding-inline: 12px; }
@@ -743,9 +756,10 @@
               <span>量<strong id="insV">–</strong></span>
               <span id="klineSource" hidden></span><span id="insTime"></span>
             </div>
+            <div id="klineHistoryStatus" class="kline-history-status" aria-live="polite" hidden></div>
             <div class="chart-wrap">
               <div class="kline-stage" id="klineStage">
-                <canvas id="klineCanvas" aria-label="价格 K 线与策略实时盯盘图" role="img"></canvas>
+                <canvas id="klineCanvas" aria-label="价格 K 线与策略实时盯盘图，可横向拖动浏览、滚轮缩放" role="img"></canvas>
                 <div id="klineCursor" class="kline-cursor" hidden>
                   <span id="klineVLine" class="kline-vline" aria-hidden="true"></span>
                   <span id="klineHLine" class="kline-hline" aria-hidden="true"></span>
@@ -976,7 +990,7 @@
           </header>
 
           <!-- Tab 1: Open Orders (当前委托) -->
-          <div id="accountOrdPane">
+          <div id="accountOrdPane" class="blotter-pane">
             <div class="blotter-toolbar">
               <div class="speed-pills" role="group" aria-label="挂单来源筛选">
                 <button type="button" class="speed-pill" data-ord-filter="ALL" aria-pressed="true" onclick="setOpenOrderFilter('ALL')">全部挂单</button>
@@ -987,7 +1001,7 @@
                 <button type="button" class="btn-ghost btn-xs" onclick="cancelAllOpenOrders()">一键全撤当前账户挂单</button>
               </div>
             </div>
-            <div class="table-wrap" style="max-height:250px;" tabindex="0" role="region" aria-label="当前挂单详情">
+            <div class="table-wrap" tabindex="0" role="region" aria-label="当前挂单详情">
               <table>
                 <thead><tr>
                   <th>委托编号</th><th>标的</th><th>委托来源</th><th>类型</th><th>方向</th>
@@ -1000,7 +1014,7 @@
           </div>
 
           <!-- Tab 2: Order & Fill Blotter (历史委托与成交) -->
-          <div id="accountHistPane" hidden>
+          <div id="accountHistPane" class="blotter-pane" hidden>
             <div class="blotter-toolbar">
               <div class="speed-pills" role="group" aria-label="流水视图">
                 <button type="button" id="histSubFillsBtn" class="speed-pill" aria-pressed="true" onclick="switchHistSubView('fills')">成交明细记录</button>
@@ -1008,7 +1022,7 @@
               </div>
               <span class="muted">涵盖主账户 (#1) 手动成交与策略自动执行流水</span>
             </div>
-            <div id="histFillsWrap" class="table-wrap" style="max-height:250px;" tabindex="0">
+            <div id="histFillsWrap" class="table-wrap" tabindex="0" role="region" aria-label="成交明细记录">
               <table>
                 <thead><tr>
                   <th>时间</th><th>标的</th><th>归属来源</th><th>方向 / 角色</th>
@@ -1018,7 +1032,7 @@
                 <tbody id="recentFillsBody"><tr><td colspan="9" class="empty">暂无账户成交记录</td></tr></tbody>
               </table>
             </div>
-            <div id="histOrdersWrap" class="table-wrap" style="max-height:250px;" hidden tabindex="0">
+            <div id="histOrdersWrap" class="table-wrap" hidden tabindex="0" role="region" aria-label="历史委托状态记录">
               <table>
                 <thead><tr>
                   <th>时间 / 编号</th><th>标的</th><th>来源</th><th>类型</th><th>方向</th>
@@ -1030,7 +1044,7 @@
           </div>
 
           <!-- Tab 3: Assets & Positions (资产与持仓) -->
-          <div id="accountPosPane" hidden>
+          <div id="accountPosPane" class="blotter-pane" hidden>
             <dl class="asset-kpi-row">
               <div class="asset-kpi-cell"><dt>账户总权益 (CNY)</dt><dd id="assetKpiEq">–</dd></div>
               <div class="asset-kpi-cell"><dt>可用现金 (CNY)</dt><dd id="assetKpiAvail">–</dd></div>
@@ -1038,7 +1052,7 @@
               <div class="asset-kpi-cell"><dt>证券持仓总市值 (CNY)</dt><dd id="assetKpiMkt">–</dd></div>
               <div class="asset-kpi-cell"><dt>持仓浮动总盈亏 (CNY)</dt><dd id="assetKpiPnl">–</dd></div>
             </dl>
-            <div class="table-wrap" style="max-height:230px;" tabindex="0" role="region" aria-label="持仓详情">
+            <div class="table-wrap" tabindex="0" role="region" aria-label="持仓详情">
               <table>
                 <thead><tr>
                   <th>标的</th><th class="num-right">总持仓(股)</th><th class="num-right">可用 / 冻结</th>
@@ -1051,7 +1065,7 @@
           </div>
 
           <!-- Tab 4: Live Strategy Trading & Real-Time Market Watch (策略交易与实时盯盘) -->
-          <div id="accountStratPane" hidden>
+          <div id="accountStratPane" class="blotter-pane" hidden>
             <div class="blotter-toolbar">
               <span id="liveStratSummaryText" class="muted">正在同步实盘策略运行状态与指标信号…</span>
               <div class="button-row">
@@ -1059,7 +1073,7 @@
                 <button type="button" class="btn-ghost btn-xs" onclick="refreshLiveStrategies()">立即刷新盯盘</button>
               </div>
             </div>
-            <div class="table-wrap" style="max-height:260px;" tabindex="0" role="region" aria-label="实盘策略实时盯盘列表">
+            <div class="table-wrap" tabindex="0" role="region" aria-label="实盘策略实时盯盘列表">
               <table>
                 <thead><tr>
                   <th>状态</th><th>策略名称 / 账户</th><th>盯盘标的</th><th>实时指标信号与最新动作</th>
@@ -1072,7 +1086,7 @@
           </div>
 
           <!-- Tab 5: Market Shock, Bot Settings & Snapshot Persistence (盘口冲击与快照设置) -->
-          <div id="accountSimPane" hidden>
+          <div id="accountSimPane" class="blotter-pane blotter-settings" hidden tabindex="0" role="region" aria-label="盘口冲击与快照设置内容">
             <div class="sim-dock-grid">
               <div class="panel" style="padding:10px 12px;">
                 <div style="font-weight:620; margin-bottom:8px;">极端行情冲击与双录核验</div>
@@ -2077,6 +2091,7 @@
 
     // Interactive K-Line Canvas with Mouse Crosshair & OHLCV Inspector
     const KLINE_SECONDS = { "1s": 1, "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400 };
+    const KLINE_CACHED_PERIODS = new Set(["15m", "30m", "1h", "1d"]);
     const KLINE_HISTORY_LIMIT = 600;
     const DEFAULT_KLINE_WINDOW = 96;
     const klinePadding = { left: 10, right: 64, top: 16, bottom: 20 };
@@ -2087,6 +2102,10 @@
     let klineLayout = null;
     let klineDrawPending = false;
     let klineFallback = null;
+    let klineHistoryBars = [];
+    let klineHistoryCount = 0;
+    let klineHistorySource = null;
+    let klineDrag = null;
 
     function replayBaseInterval() {
       return replay?.period === "60m" ? "1h" : replay?.period;
@@ -2111,6 +2130,8 @@
       klineWindow = DEFAULT_KLINE_WINDOW;
       klineEnd = null;
       klinePointer = null;
+      klineDrag = null;
+      el("klineStage").removeAttribute("data-dragging");
       el("klineCursor").hidden = true;
     }
 
@@ -2119,7 +2140,11 @@
       klineBars = [];
       klineLayout = null;
       klineFallback = null;
+      klineHistoryBars = [];
+      klineHistoryCount = 0;
+      klineHistorySource = null;
       el("klineSource").hidden = true;
+      setKlineHistoryStatus("");
       resetKlineViewport();
       klineLoading = true;
       klineMessage = "正在加载 K 线…";
@@ -2151,24 +2176,64 @@
             if (bars.at(-1)?.time === candle.time) bars[bars.length - 1] = candle;
             else bars.push(candle);
           }
-          el("klineSource").textContent = replay ? `由回放${replayLabels[replay.period]}线聚合` : "由近期 1 分钟成交聚合";
         }
         klineFallback = fallback;
-        el("klineSource").hidden = !fallback;
-        if (klineEnd !== null) {
-          const rightmostTime = klineBars[klineEnd - 1]?.time;
-          const nextEnd = bars.findIndex(bar => bar.time > rightmostTime);
-          klineEnd = nextEnd >= klineWindow ? nextEnd : null;
-        }
-        klineBars = bars;
+        replaceKlineBars(bars);
         klineMessage = "暂无成交生成 K 线";
       } catch {
         if (!isCurrent()) return;
         klineMessage = "K 线加载失败";
       }
       klineLoading = false;
-      if (!klineBars.length || latestSnapshot !== snapshotBefore) syncSnapshotKline();
+      if (klineBars.length === klineHistoryCount || latestSnapshot !== snapshotBefore) syncSnapshotKline();
       drawKlines();
+      if (!replay && KLINE_CACHED_PERIODS.has(interval)) {
+        await refreshKlineHistory(symbol, interval, isCurrent);
+      }
+    }
+
+    function setKlineHistoryStatus(message) {
+      const label = el("klineHistoryStatus");
+      label.textContent = message;
+      label.hidden = !message;
+    }
+
+    async function refreshKlineHistory(symbol, interval, isCurrent) {
+      if (!klineHistoryCount) setKlineHistoryStatus("正在读取本地历史行情…");
+      const before = klineBars[klineHistoryCount]?.time ?? Math.floor(Date.now() / 1000);
+      const path = `/api/history/chart/${symbol}?interval=${interval}&before=${before}&limit=${KLINE_HISTORY_LIMIT}`;
+      try {
+        const data = await request(path).catch(error => {
+          // An existing terminal can use the read-only local history service without restarting its simulation.
+          if (error.httpStatus !== 404 || location.port !== "8765" || !["127.0.0.1", "localhost"].includes(location.hostname)) throw error;
+          return request(`http://127.0.0.1:8767${path}`);
+        });
+        if (!isCurrent()) return;
+        const sessionBars = klineBars.slice(klineHistoryCount);
+        klineHistoryBars = data.bars;
+        klineHistorySource = data.source;
+        replaceKlineBars(sessionBars);
+        drawKlines();
+      } catch {
+        if (isCurrent() && !klineHistoryCount) setKlineHistoryStatus("本地历史行情暂不可用 · 实时模拟");
+      }
+    }
+
+    function replaceKlineBars(sessionBars) {
+      const rightmostTime = klineEnd === null ? undefined : klineBars[klineEnd - 1]?.time;
+      const firstSessionTime = sessionBars[0]?.time ?? Infinity;
+      const history = klineHistoryBars.filter(bar => bar.end_time <= firstSessionTime);
+      klineHistoryCount = history.length;
+      klineBars = history.concat(sessionBars);
+      if (klineHistorySource) {
+        setKlineHistoryStatus(klineHistoryCount
+          ? `${klineHistorySource}历史 ${number.format(klineHistoryCount)} 根 · 实时模拟 · 横向拖动查看更早行情`
+          : "该标的暂无可接入的本地历史行情 · 实时模拟");
+      }
+      if (rightmostTime !== undefined) {
+        const nextEnd = klineBars.findIndex(bar => bar.time > rightmostTime);
+        klineEnd = nextEnd >= 0 ? Math.min(klineBars.length, Math.max(klineWindow, nextEnd)) : null;
+      }
     }
 
     function syncSnapshotKline() {
@@ -2214,6 +2279,11 @@
     }
 
     function upsertKlineBar(bar) {
+      if (klineBars.length === klineHistoryCount && klineHistoryCount) {
+        replaceKlineBars([bar]);
+        drawKlines();
+        return;
+      }
       const last = klineBars.at(-1);
       if (last?.time === bar.time) {
         if (last.volume > bar.volume) return;
@@ -2222,8 +2292,8 @@
         klineBars[klineBars.length - 1] = bar;
       } else if (!last || bar.time > last.time) {
         klineBars.push(bar);
-        if (klineBars.length > KLINE_HISTORY_LIMIT) {
-          klineBars.shift();
+        if (klineBars.length - klineHistoryCount > KLINE_HISTORY_LIMIT) {
+          klineBars.splice(klineHistoryCount, 1);
           if (klineEnd !== null) klineEnd = Math.max(klineWindow, klineEnd - 1);
         }
       } else {
@@ -2232,14 +2302,18 @@
       drawKlines();
     }
 
-    function updateOhlcBar(bar) {
+    function updateOhlcBar(bar, isHistorical) {
       const digits = digitsFor(getCurSpec());
       for (const [id, key] of [["insO", "open"], ["insH", "high"], ["insL", "low"], ["insC", "close"]]) {
         el(id).textContent = bar ? bar[key].toFixed(digits) : "–";
       }
       el("insC").className = bar ? polarity(bar.close - bar.open) : "";
       el("insV").textContent = bar ? `${number.format(bar.volume)} 股` : "–";
-      el("insTime").textContent = bar ? klineTimestamp.format(bar.time * 1000) : "";
+      el("insTime").textContent = bar ? klineTimestamp.format((bar.end_time ?? bar.time) * 1000) : "";
+      const source = el("klineSource");
+      source.hidden = !bar;
+      source.textContent = isHistorical ? "真实历史" : replay ? "历史回放"
+        : klineFallback ? "实时模拟 · 1 分线聚合" : "实时模拟";
     }
 
     function calcSmaSeries(closes, period) {
@@ -2314,14 +2388,15 @@
       const stepX = (W - padL - padR) / slotCount;
       const barW = Math.max(1, Math.min(28, stepX * 0.68));
       const xOf = i => padL + (i + 0.5) * stepX;
+      const seam = klineHistoryCount - start;
+      const sessionLeft = padL + Math.max(0, seam) * stepX;
+      const showSession = end > klineHistoryCount;
 
       const closes = klineBars.map(b => b.close);
-      const ma5 = calcSmaSeries(closes, 5);
-      const ma10 = calcSmaSeries(closes, 10);
-      const ma20 = calcSmaSeries(closes, 20);
-      const ema5 = calcEmaSeries(closes, 5);
-      const ema10 = calcEmaSeries(closes, 10);
-      const ema20 = calcEmaSeries(closes, 20);
+      const series = klineHistoryCount ? [closes.slice(0, klineHistoryCount), closes.slice(klineHistoryCount)] : [closes];
+      const moving = (calculate, period) => series.flatMap(prices => calculate(prices, period));
+      const ma5 = moving(calcSmaSeries, 5), ma10 = moving(calcSmaSeries, 10), ma20 = moving(calcSmaSeries, 20);
+      const ema5 = moving(calcEmaSeries, 5), ema10 = moving(calcEmaSeries, 10), ema20 = moving(calcEmaSeries, 20);
 
       let rawHigh = -Infinity, rawLow = Infinity, hiIdx = 0, loIdx = 0;
       bars.forEach((b, i) => {
@@ -2334,7 +2409,7 @@
 
       let minP = rawLow, maxP = rawHigh;
       // Include active cost line inside visible Y range if reasonably close
-      const activePosInfo = getActiveChartPositionOverlay();
+      const activePosInfo = showSession ? getActiveChartPositionOverlay() : null;
       if (chartIndicators.marks && activePosInfo && activePosInfo.costPrice > 0) {
         if (Math.abs(activePosInfo.costPrice - closes.at(-1)) / Math.max(0.01, closes.at(-1)) < 0.08) {
           minP = Math.min(minP, activePosInfo.costPrice);
@@ -2361,6 +2436,17 @@
         const pVal = maxP - ((maxP - minP) * g) / 4;
         ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
         ctx.fillText(pVal.toFixed(dec), W - padR + 6, y + 3.5);
+      }
+
+      if (seam > 0 && showSession) {
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "#85858f";
+        ctx.beginPath();
+        ctx.moveTo(sessionLeft, padT);
+        ctx.lineTo(sessionLeft, H - padB);
+        ctx.stroke();
+        ctx.restore();
       }
 
       // Resistance & Support Dashed Lines (OKX Pro Style)
@@ -2405,17 +2491,16 @@
         ctx.beginPath();
         let started = false;
         for (let i = start; i < end; i++) {
+          if (i === klineHistoryCount) started = false;
           if (arr[i] == null) continue;
           const x = xOf(i - start);
           const y = yOf(arr[i]);
           if (!started) { ctx.moveTo(x, y); started = true; }
           else ctx.lineTo(x, y);
         }
-        if (started) {
-          ctx.strokeStyle = color;
-          ctx.lineWidth = width;
-          ctx.stroke();
-        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
       }
       ctx.save();
       ctx.beginPath();
@@ -2453,7 +2538,7 @@
       }
 
       // Live Position / Strategy Cost Line + Floating PnL Badge ([浮盈 +X.XX | N股]) & B/S Markers
-      if (chartIndicators.marks) {
+      if (chartIndicators.marks && showSession) {
         if (activePosInfo && activePosInfo.costPrice >= minP && activePosInfo.costPrice <= maxP) {
           const cy = Math.round(yOf(activePosInfo.costPrice)) + 0.5;
           const isGain = activePosInfo.pnlCny >= 0;
@@ -2462,7 +2547,7 @@
           ctx.setLineDash([4, 3]);
           ctx.strokeStyle = themeCol;
           ctx.lineWidth = 1.15;
-          ctx.beginPath(); ctx.moveTo(padL, cy); ctx.lineTo(W - padR, cy); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(sessionLeft, cy); ctx.lineTo(W - padR, cy); ctx.stroke();
           ctx.restore();
 
           // Left-anchored OKX-style dual badge: [收益 +120.00 | 300股 @ 11.50]
@@ -2470,21 +2555,23 @@
           const qtyTxt = `${number.format(activePosInfo.qty)}股`;
           const w1 = ctx.measureText(pnlTxt).width + 12;
           const w2 = ctx.measureText(qtyTxt).width + 12;
-          const bx = padL + 8, by = Math.max(padT + 2, Math.min(padT + priceH - 20, cy - 9));
+          const bx = sessionLeft + 8, by = Math.max(padT + 2, Math.min(padT + priceH - 20, cy - 9));
 
-          ctx.fillStyle = themeCol;
-          ctx.fillRect(bx, by, w1, 18);
-          ctx.fillStyle = "#111114";
-          ctx.fillRect(bx + w1, by, w2, 18);
-          ctx.strokeStyle = themeCol;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(bx + 0.5, by + 0.5, w1 + w2 - 1, 17);
+          if (bx + w1 + w2 < W - padR) {
+            ctx.fillStyle = themeCol;
+            ctx.fillRect(bx, by, w1, 18);
+            ctx.fillStyle = "#111114";
+            ctx.fillRect(bx + w1, by, w2, 18);
+            ctx.strokeStyle = themeCol;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(bx + 0.5, by + 0.5, w1 + w2 - 1, 17);
 
-          ctx.fillStyle = "#ffffff";
-          ctx.textAlign = "left";
-          ctx.fillText(pnlTxt, bx + 6, by + 12.5);
-          ctx.fillStyle = themeCol;
-          ctx.fillText(qtyTxt, bx + w1 + 6, by + 12.5);
+            ctx.fillStyle = "#ffffff";
+            ctx.textAlign = "left";
+            ctx.fillText(pnlTxt, bx + 6, by + 12.5);
+            ctx.fillStyle = themeCol;
+            ctx.fillText(qtyTxt, bx + w1 + 6, by + 12.5);
+          }
         }
 
         // Plot B (Buy) / S (Sell) execution pins on matching K-line bars
@@ -2494,7 +2581,7 @@
           for (const mk of liveKlineMarks) {
             const bucket = klineMarkTime(mk.time, interval);
             const bIdx = bars.findIndex(b => b.time === bucket);
-            if (bIdx < 0) continue;
+            if (bIdx < Math.max(0, seam)) continue;
             const key = `${bIdx}:${mk.side}`;
             if (plottedPerBar.has(key)) continue;
             plottedPerBar.set(key, true);
@@ -2528,25 +2615,25 @@
       const labelCount = Math.min(bars.length, Math.max(2, Math.floor(bars.length * stepX / (differentDates ? 110 : 85))));
       for (let i = 0; i < labelCount; i++) {
         const index = labelCount === 1 ? 0 : Math.round(i * (bars.length - 1) / (labelCount - 1));
-        const label = formatTime.format(bars[index].time * 1000);
+        const label = formatTime.format((bars[index].end_time ?? bars[index].time) * 1000);
         const halfLabel = ctx.measureText(label).width / 2 + 2;
         const x = Math.max(padL + halfLabel, Math.min(W - padR - halfLabel, xOf(index)));
         if (i === 0 || index * stepX > 42) ctx.fillText(label, x, H - 6);
       }
 
       // Latest close dashed reference line + Right Y-Axis Highlighted Price Tag Box
-      if (end === klineBars.length) drawKlineLastPrice(ctx, klineLayout, bars.at(-1));
+      if (end === klineBars.length) drawKlineLastPrice(ctx, klineLayout, bars.at(-1), showSession ? sessionLeft : padL);
       renderKlineCursor();
     }
 
-    function drawKlineLastPrice(ctx, layout, lastB) {
-      const { W, padL, padR, padT, priceH, yOf, dec } = layout;
+    function drawKlineLastPrice(ctx, layout, lastB, left) {
+      const { W, padR, padT, priceH, yOf, dec } = layout;
       const lastY = Math.round(yOf(lastB.close)) + 0.5;
       const lastUp = lastB.close >= lastB.open;
       ctx.save();
       ctx.setLineDash([2, 2]);
       ctx.strokeStyle = lastUp ? "rgba(245, 130, 136, 0.55)" : "rgba(105, 201, 160, 0.55)";
-      ctx.beginPath(); ctx.moveTo(padL, lastY); ctx.lineTo(W - padR, lastY); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(left, lastY); ctx.lineTo(W - padR, lastY); ctx.stroke();
       ctx.restore();
 
       const tagY = Math.max(padT, Math.min(padT + priceH - 18, lastY - 9));
@@ -2580,7 +2667,7 @@
         pointer.y >= plot.padT && pointer.y <= plot.H - plot.padB;
       const index = inPlot ? plot.start + hoveredSlot : (plot?.end ?? 0) - 1;
       const bar = klineBars[index];
-      updateOhlcBar(bar);
+      updateOhlcBar(bar, index < klineHistoryCount);
       for (const id of ["ma5", "ma10", "ma20", "ema5", "ema10", "ema20"]) {
         const value = plot?.indicators[id][index];
         el(`${id}Val`).textContent = `${id.toUpperCase()}: ${value == null ? "–" : value.toFixed(plot.dec)}`;
@@ -2597,8 +2684,9 @@
       const timeTag = el("klineTimeTag");
       const priceTag = el("klinePriceTag");
       Object.assign(vline.style, { left: `${x}px`, top: `${padT}px`, height: `${H - padB - padT}px` });
-      timeTag.dateTime = new Date(bar.time * 1000).toISOString();
-      timeTag.textContent = klineTimestamp.format(bar.time * 1000);
+      const hoverTime = (bar.end_time ?? bar.time) * 1000;
+      timeTag.dateTime = new Date(hoverTime).toISOString();
+      timeTag.textContent = klineTimestamp.format(hoverTime);
       timeTag.title = "北京时间";
       timeTag.style.left = `${Math.max(0, Math.min(W - timeTag.offsetWidth, x - timeTag.offsetWidth / 2))}px`;
       timeTag.style.top = `${H - padB}px`;
@@ -2620,7 +2708,7 @@
       tooltip.hidden = !onBody;
       if (!onBody) return;
 
-      const previousClose = klineBars[index - 1]?.close;
+      const previousClose = index === klineHistoryCount ? undefined : klineBars[index - 1]?.close;
       const baseline = previousClose > 0 ? previousClose : bar.open;
       const change = baseline > 0 ? (bar.close / baseline - 1) * 100 : 0;
       el("klineHoverHigh").textContent = bar.high.toFixed(dec);
@@ -2669,18 +2757,58 @@
 
     const klineCanvas = el("klineCanvas");
     function trackKlinePointer(event) {
+      const drag = klineDrag;
+      if (drag?.id === event.pointerId) {
+        const distance = event.clientX - drag.x;
+        if (drag.active || Math.abs(distance) > 4) {
+          if (!drag.active) {
+            drag.active = true;
+            klineCanvas.setPointerCapture(event.pointerId);
+            el("klineStage").setAttribute("data-dragging", "");
+          }
+          const earliest = Math.min(klineWindow, klineBars.length);
+          const end = Math.max(earliest, Math.min(klineBars.length, drag.end - Math.round(distance / drag.stepX)));
+          klineEnd = end === klineBars.length ? null : end;
+          klinePointer = null;
+          drawKlines();
+          return;
+        }
+      }
       const rect = klineCanvas.getBoundingClientRect();
       klinePointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
       renderKlineCursor();
     }
+
+    function startKlineDrag(event) {
+      trackKlinePointer(event);
+      const layout = klineLayout;
+      if (!layout || event.button !== 0 || klineBars.length <= klineWindow) return;
+      if (klinePointer.x < layout.padL || klinePointer.x >= layout.W - layout.padR ||
+          klinePointer.y < layout.padT || klinePointer.y >= layout.H - layout.padB) return;
+      klineDrag = { id: event.pointerId, x: event.clientX, end: layout.end, stepX: layout.stepX, active: false };
+    }
+
+    function stopKlineDrag(event) {
+      if (klineDrag?.id !== event.pointerId) return;
+      klineDrag = null;
+      el("klineStage").removeAttribute("data-dragging");
+      if (event.type === "pointerup") trackKlinePointer(event);
+      else clearKlinePointer();
+    }
+
     function clearKlinePointer() {
       klinePointer = null;
       renderKlineCursor();
     }
     klineCanvas.addEventListener("pointermove", trackKlinePointer);
-    klineCanvas.addEventListener("pointerdown", trackKlinePointer);
-    klineCanvas.addEventListener("pointerleave", clearKlinePointer);
-    klineCanvas.addEventListener("pointercancel", clearKlinePointer);
+    klineCanvas.addEventListener("pointerdown", startKlineDrag);
+    klineCanvas.addEventListener("pointerup", stopKlineDrag);
+    klineCanvas.addEventListener("pointerleave", event => {
+      if (!klineDrag?.active) stopKlineDrag(event);
+      clearKlinePointer();
+    });
+    klineCanvas.addEventListener("pointercancel", stopKlineDrag);
+    klineCanvas.addEventListener("lostpointercapture", stopKlineDrag);
     klineCanvas.addEventListener("wheel", event => {
       if (!klineLayout || event.ctrlKey || event.metaKey || !event.deltaY) return;
       const rect = klineCanvas.getBoundingClientRect();
@@ -3001,7 +3129,7 @@
           <td class="num-right ${polarity(f.realized_pnl_cny)}">${f.realized_pnl_cny > 0 ? "+" : ""}${money.format(f.realized_pnl_cny)}</td>
         </tr>`;
       }).join("");
-      el("recentFillsBody").innerHTML = fillsHtml || '<tr><td colspan="9" class="empty">暂无成交明细，可通过右侧委托单或启动实盘策略交易产生流水</td></tr>';
+      updateAccountTable("recentFillsBody", fillsHtml || '<tr><td colspan="9" class="empty">暂无成交明细，可通过右侧委托单或启动实盘策略交易产生流水</td></tr>');
 
       const histOrdHtml = (accountData.recent_orders || []).map(r => {
         const digits = digitsFor(symbolsMeta.find(spec => spec.symbol === r.symbol));
@@ -3017,7 +3145,7 @@
           <td>${r.status}</td>
         </tr>`;
       }).join("");
-      el("recentOrdersBody").innerHTML = histOrdHtml || '<tr><td colspan="8" class="empty">暂无历史委托记录</td></tr>';
+      updateAccountTable("recentOrdersBody", histOrdHtml || '<tr><td colspan="8" class="empty">暂无历史委托记录</td></tr>');
     }
 
     function updateAccountTable(id, html) {

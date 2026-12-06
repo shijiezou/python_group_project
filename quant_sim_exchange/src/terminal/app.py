@@ -44,6 +44,7 @@ from src.market_data.hub import KLINE_SECONDS
 from src.storage.parquet_store import ParquetTickStore
 from src.storage.snapshot_store import ExchangeSnapshotStore
 from src.strategies.live_manager import STRATEGY_TEMPLATES
+from src.terminal.history_chart import chart_history_store, router as history_chart_router
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -485,6 +486,10 @@ async def index_page() -> FileResponse:
 
 def history_store() -> HistoryStore:
     return HistoryStore(DATA_DIR / "replay" / "sina.sqlite3")
+
+
+app.include_router(history_chart_router)
+app.dependency_overrides[chart_history_store] = history_store
 
 
 def snapshot_store() -> ExchangeSnapshotStore:

@@ -1,9 +1,14 @@
+from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 
+from fastapi.testclient import TestClient
+
 from src.bots.historical_replay import HistoricalReplayArena
-from src.market_data.history import CHINA_TIME, HistoricalBar
+from src.market_data.history import CHINA_TIME, HistoricalBar, HistoryStore
 from src.market_data.hub import EV_TRADE_EXEC, LONG_KLINE_INTERVALS, MarketDataHub
+from src.terminal import app as terminal
 
 
 SYMBOL = "000001.SZ"
@@ -61,3 +66,35 @@ def test_replay_long_candles_follow_completed_source_bars_and_skip_lunch() -> No
         (china_stamp(26, 14, 0), 100),
     ]
     assert hub.get_klines(SYMBOL, "1d")[0]["volume"] == 400
+
+
+def test_chart_history_prefers_cached_periods_and_aggregates_only_completed_bars(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(terminal, "DATA_DIR", tmp_path)
+    cache = tmp_path / "replay" / "sina.sqlite3"
+    with closing(HistoryStore(cache).connect()) as db, db:
+        rows = [
+            ("5m", SYMBOL, china_stamp(26, 9, minute), 100_000, 110_000 + minute, 90_000, 100_000 + minute, 100)
+            for minute in range(35, 60, 5)
+        ]
+        rows[0:0] = [
+            ("15m", SYMBOL, china_stamp(26, 9, 45), 101_000, 108_000, 99_000, 105_000, 275),
+            ("5m", SYMBOL, china_stamp(26, 10, 0), 100_000, 111_000, 89_000, 105_000, 150),
+            ("5m", SYMBOL, china_stamp(26, 10, 5), 105_000, 112_000, 90_000, 101_000, 200),
+            ("1d", SYMBOL, china_stamp(26, 15, 0), 100_000, 112_000, 89_000, 101_000, 950),
+        ]
+        db.executemany("INSERT INTO bars VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+    # This read-only route does not need the simulator lifespan, which advances the shared demo arena.
+    with closing(TestClient(terminal.app)) as client:
+        path = f"/api/history/chart/{SYMBOL}"
+        quarter = client.get(path, params={"interval": "15m", "before": china_stamp(26, 10, 0)}).json()["bars"]
+        assert [(bar["time"], bar["end_time"], bar["volume"]) for bar in quarter] == [
+            (china_stamp(26, 9, 30), china_stamp(26, 9, 45), 275),
+            (china_stamp(26, 9, 45), china_stamp(26, 10, 0), 350),
+        ]
+        half = client.get(path, params={"interval": "30m", "before": china_stamp(26, 10, 30)}).json()["bars"]
+        assert len(half) == 1
+        assert tuple(half[0][field] for field in ("open", "high", "low", "close", "volume")) == (10, 11.1, 8.9, 10.5, 650)
+        assert client.get(path, params={"interval": "1d", "before": china_stamp(26, 14, 59)}).json()["bars"] == []
+        daily = client.get(path, params={"interval": "1d", "before": china_stamp(26, 15, 0)}).json()["bars"]
+        assert (daily[0]["time"], daily[0]["end_time"]) == (china_stamp(26, 0, 0), china_stamp(26, 15, 0))
+        assert client.get("/api/history/chart/510300.SH?interval=1d").json()["bars"] == []

@@ -17,8 +17,8 @@ from src.bots.simulation_agents import BotSettings, InventorySkewMarketMakerBot,
 from src.core.fixed_point import PRICE_SCALE, calc_fee_micro, calc_notional_micro, cash_from_str
 from src.core.models import Side
 from src.ledger.reconcile_audit import run_independent_reconciliation
-from src.market_data.history import HistoricalBar
-from src.market_data.hub import CHINA_UTC_OFFSET, KLINE_SECONDS, MarketDataHub
+from src.market_data.history import HistoricalBar, historical_bucket_end
+from src.market_data.hub import KLINE_SECONDS, MarketDataHub
 from src.matching._fast_core import FastClearingExchange
 from src.strategies.builtin_strategies import IsomorphicStrategy, LiveExchangeStrategyAdapter
 from src.strategies.live_manager import LiveStrategyManager
@@ -87,17 +87,10 @@ class ReplayHub(MarketDataHub):
 
     def on_historical_bar(self, bar: HistoricalBar) -> None:
         base = KLINE_SECONDS[super().kline_interval(self.arena.period)]
-        local_sec = (bar.ts + CHINA_UTC_OFFSET) % KLINE_SECONDS["1d"]
         for interval, series in self.long_klines[bar.symbol].items():
             if series.interval_sec <= base:
                 continue
-            if interval == "1d":
-                end = bar.ts - local_sec + 15 * 3600
-            else:
-                # Source timestamps mark the end of each bar. Morning hourly bars
-                # end at 10:30 and 11:30; afternoon bars at 14:00 and 15:00.
-                offset = 1800 if interval == "1h" and local_sec <= 11 * 3600 + 1800 else 0
-                end = (bar.ts - offset - 1) // series.interval_sec * series.interval_sec + series.interval_sec + offset
+            end = historical_bucket_end(bar.ts, interval)
             series.merge_bar(end, bar.open, bar.high, bar.low, bar.close, bar.volume)
 
     def build_l2_snapshot(self, symbol: str, depth: int | None = None) -> dict:
