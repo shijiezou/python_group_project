@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+*.nbc
+*.nbi
+.pytest_cache/
+.venv/
+build/
+*.egg-info/
+*.pyd
+*.so
+/data/
+/src/matching/_fast_core.c
+/src/matching/_fast_core.html

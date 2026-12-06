@@ -1,0 +1,18 @@
+# Core Acceleration & Numeric Kernels (All verified with cp313-win_amd64 wheels on Windows + Colab)
+cython>=3.0.0
+numpy>=2.0.0
+numba>=0.60.0
+
+# Columnar Historical Storage & Streaming Engine (Module 4)
+pyarrow>=18.0.0
+duckdb>=1.1.0
+
+# API Gateway, WebSocket Broadcast & Contracts (Modules 3 & 8)
+fastapi>=0.115.0
+uvicorn>=0.30.0
+websockets>=13.0
+pydantic>=2.8.0
+
+# Hardware Affinity, Parallel Scheduling & Testing (Module 6 & Verification)
+psutil>=6.0.0
+pytest>=8.0.0
