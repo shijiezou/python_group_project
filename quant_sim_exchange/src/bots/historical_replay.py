@@ -18,9 +18,10 @@ from src.core.fixed_point import PRICE_SCALE, calc_fee_micro, calc_notional_micr
 from src.core.models import Side
 from src.ledger.reconcile_audit import run_independent_reconciliation
 from src.market_data.history import HistoricalBar
-from src.market_data.hub import MarketDataHub
+from src.market_data.hub import CHINA_UTC_OFFSET, KLINE_SECONDS, MarketDataHub
 from src.matching._fast_core import FastClearingExchange
 from src.strategies.builtin_strategies import IsomorphicStrategy, LiveExchangeStrategyAdapter
+from src.strategies.live_manager import LiveStrategyManager
 
 
 def local_strategy_factory(path: str, params_json: str) -> Callable[[], IsomorphicStrategy]:
@@ -68,7 +69,36 @@ class ReplayHub(MarketDataHub):
     def get_klines(self, symbol: str, interval: str = "1s", limit: int = 200) -> list[dict]:
         if limit <= 0:
             return []
+        interval = self.kline_interval(interval)
+        if interval != self.arena.period:
+            return self.long_klines[symbol][interval].export_bars(limit)
         return [bar.to_dict() for bar in list(self.arena.visible[symbol])[-limit:]]
+
+    def kline_interval(self, interval: str) -> str:
+        requested = super().kline_interval(interval)
+        base = super().kline_interval(self.arena.period)
+        if KLINE_SECONDS[requested] > KLINE_SECONDS[base]:
+            return requested
+        return self.arena.period
+
+    def update_long_klines(self, symbol: str, ts_ns: int, price_tick: int, qty: int, notional_micro: int) -> None:
+        # Quotes and fills in the simulated book only affect the simulated tape.
+        pass
+
+    def on_historical_bar(self, bar: HistoricalBar) -> None:
+        base = KLINE_SECONDS[super().kline_interval(self.arena.period)]
+        local_sec = (bar.ts + CHINA_UTC_OFFSET) % KLINE_SECONDS["1d"]
+        for interval, series in self.long_klines[bar.symbol].items():
+            if series.interval_sec <= base:
+                continue
+            if interval == "1d":
+                end = bar.ts - local_sec + 15 * 3600
+            else:
+                # Source timestamps mark the end of each bar. Morning hourly bars
+                # end at 10:30 and 11:30; afternoon bars at 14:00 and 15:00.
+                offset = 1800 if interval == "1h" and local_sec <= 11 * 3600 + 1800 else 0
+                end = (bar.ts - offset - 1) // series.interval_sec * series.interval_sec + series.interval_sec + offset
+            series.merge_bar(end, bar.open, bar.high, bar.low, bar.close, bar.volume)
 
     def build_l2_snapshot(self, symbol: str, depth: int | None = None) -> dict:
         snapshot = super().build_l2_snapshot(symbol, depth)
@@ -142,6 +172,11 @@ class HistoricalReplayArena:
         self.exchange.deposit_cash(90, cash_from_str("200000000"))
         self.shock_bot = LiquidityShockAgent(90)
         self.hub = ReplayHub(self)
+        self.live_manager = LiveStrategyManager()
+        for symbol, spec in self.specs.items():
+            self.live_manager.seed_account_position_cost(1, symbol, 50_000, spec.ref_px_tick)
+            if strategy_initial_shares:
+                self.live_manager.seed_account_position_cost(2, symbol, strategy_initial_shares, spec.ref_px_tick)
         self.strategy = strategy
         self._on_strategy_order = on_strategy_order
         self._on_strategy_fill = on_strategy_fill
@@ -188,6 +223,10 @@ class HistoricalReplayArena:
             if symbol in self.tradable:
                 self._quote_at_mark(symbol)
         self.hub.ingest_from_exchange(emit_snapshots=False)
+        if self.live_manager.strategies:
+            self.live_manager.step_all(self, self.ts_ns)
+        else:
+            self.live_manager.ingest_hub_trades(self)
         self.hub.publish_snapshots(self.specs)
 
     def _quote_at_mark(self, symbol: str) -> None:
@@ -219,6 +258,7 @@ class HistoricalReplayArena:
             maker.cancel_quotes(self.exchange, self.ts_ns)
         for bar in updated:
             self.visible[bar.symbol].append(bar)
+            self.hub.on_historical_bar(bar)
             self._quote_at_mark(bar.symbol)
         if self.shock_every and self.bot_settings.shock_qty and self._index % self.shock_every == 0:
             side = Side.BUY if (self._index // self.shock_every) % 2 else Side.SELL
@@ -242,6 +282,10 @@ class HistoricalReplayArena:
                 except Exception as error:
                     self.error = f"本地策略 on_tick 失败：{error}"
             self.hub.ingest_from_exchange(emit_snapshots=False)
+        if self.live_manager.strategies:
+            self.live_manager.step_all(self, self.ts_ns)
+        else:
+            self.live_manager.ingest_hub_trades(self)
         self.hub.publish_snapshots(self.specs)
 
     def notify_strategy_fill(self, frame: dict[str, Any]) -> None:

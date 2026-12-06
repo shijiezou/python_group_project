@@ -97,6 +97,10 @@ class ExchangeSnapshotStore:
             "exchange_state": ex_state,
             "klines_1s": klines_1s,
             "klines_1m": klines_1m,
+            "long_klines": {
+                sym: {interval: [asdict(bar) for bar in series.bars] for interval, series in intervals.items()}
+                for sym, intervals in arena.hub.long_klines.items()
+            },
         }
         raw_bytes = json.dumps(envelope, separators=(",", ":")).encode("utf-8")
         comp = zlib.compress(raw_bytes, level=6)
@@ -196,6 +200,21 @@ class ExchangeSnapshotStore:
                 arena.hub._klines_1m[sym].bars.clear()
                 for b in bars_raw:
                     arena.hub._klines_1m[sym].bars.append(KLineBar(**b))
+
+        saved_long_klines = envelope.get("long_klines", {})
+        for sym, intervals in arena.hub.long_klines.items():
+            for interval, series in intervals.items():
+                series.bars.clear()
+                saved_bars = saved_long_klines.get(sym, {}).get(interval)
+                if saved_bars is not None:
+                    series.bars.extend(KLineBar(**bar) for bar in saved_bars)
+                else:
+                    # Earlier snapshots only contain one-second and one-minute bars.
+                    for bar in arena.hub._klines_1m[sym].bars:
+                        series.merge_bar(
+                            series.trade_bucket(bar.bucket_sec), bar.open_tick, bar.high_tick, bar.low_tick,
+                            bar.close_tick, bar.volume, bar.turnover_micro, bar.trade_count,
+                        )
 
         for ring in arena.hub._rings.values():
             ring.frames.clear()

@@ -8,7 +8,7 @@ Features:
      returns missing incremental frames in exact sequence order (`mode="INCREMENTAL"`).
    - Large gap (`from_seq < oldest_seq` or gap > `max_incremental_catchup`):
      falls back to full L2 snapshot baseline reset (`mode="SNAPSHOT_RESET"`).
-3. Real-time OHLCV K-line bar builder (`1s` and `60s` intervals) using exact integer ticks.
+3. Real-time OHLCV K-line bars from one second to one day using exact integer ticks.
 4. Bounded per-subscriber `asyncio.Queue(maxsize=256)` with automatic conflation/drop-oldest
    backpressure protection (preventing slow WebSocket consumers from stalling matching or OOMing).
 """
@@ -27,6 +27,9 @@ from src.core.fixed_point import CASH_SCALE, PRICE_SCALE
 EV_ORDER_REST = 1
 EV_TRADE_EXEC = 2
 EV_ORDER_CANCEL = 3
+KLINE_SECONDS = {"1s": 1, "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400}
+LONG_KLINE_INTERVALS = tuple(KLINE_SECONDS)[2:]
+CHINA_UTC_OFFSET = 8 * 3600
 
 
 @dataclass(slots=True)
@@ -62,37 +65,58 @@ class KLineSeries:
 
     def __init__(self, interval_sec: int = 1, max_bars: int = 500) -> None:
         self.interval_sec = interval_sec
+        self._offset = CHINA_UTC_OFFSET if interval_sec == KLINE_SECONDS["1d"] else 0
         self.bars: deque[KLineBar] = deque(maxlen=max_bars)
 
     def on_trade(self, ts_ns: int, price_tick: int, qty: int, notional_micro: int) -> KLineBar:
         ts_sec = max(1, int(ts_ns // 1_000_000_000))
-        bucket = (ts_sec // self.interval_sec) * self.interval_sec
-        if self.bars and self.bars[-1].bucket_sec == bucket:
-            b = self.bars[-1]
-            if price_tick > b.high_tick:
-                b.high_tick = price_tick
-            if price_tick < b.low_tick:
-                b.low_tick = price_tick
-            b.close_tick = price_tick
-            b.volume += qty
-            b.turnover_micro += notional_micro
-            b.trade_count += 1
-            return b
+        bucket = self.trade_bucket(ts_sec)
+        return self.merge_bar(bucket, price_tick, price_tick, price_tick, price_tick, qty, notional_micro, 1)
+
+    def trade_bucket(self, ts_sec: int) -> int:
+        return (ts_sec + self._offset) // self.interval_sec * self.interval_sec - self._offset
+
+    def merge_bar(
+        self, bucket: int, open_tick: int, high_tick: int, low_tick: int, close_tick: int,
+        volume: int, turnover_micro: int = 0, trade_count: int = 0,
+    ) -> KLineBar:
+        index = len(self.bars) - 1
+        while index >= 0 and self.bars[index].bucket_sec > bucket:
+            index -= 1
+        if index >= 0 and self.bars[index].bucket_sec == bucket:
+            bar = self.bars[index]
+            if high_tick > bar.high_tick:
+                bar.high_tick = high_tick
+            if low_tick < bar.low_tick:
+                bar.low_tick = low_tick
+            bar.close_tick = close_tick
+            bar.volume += volume
+            bar.turnover_micro += turnover_micro
+            bar.trade_count += trade_count
+            return bar
 
         bar = KLineBar(
             bucket_sec=bucket,
-            open_tick=price_tick,
-            high_tick=price_tick,
-            low_tick=price_tick,
-            close_tick=price_tick,
-            volume=qty,
-            turnover_micro=notional_micro,
-            trade_count=1,
+            open_tick=open_tick,
+            high_tick=high_tick,
+            low_tick=low_tick,
+            close_tick=close_tick,
+            volume=volume,
+            turnover_micro=turnover_micro,
+            trade_count=trade_count,
         )
-        self.bars.append(bar)
+        if index == len(self.bars) - 1:
+            self.bars.append(bar)
+        elif index >= 0 or len(self.bars) < self.bars.maxlen:
+            if len(self.bars) == self.bars.maxlen:
+                self.bars.popleft()
+                index -= 1
+            self.bars.insert(index + 1, bar)
         return bar
 
     def export_bars(self, limit: int = 200) -> list[dict[str, Any]]:
+        if limit <= 0:
+            return []
         items = list(self.bars)[-limit:]
         return [b.to_dict() for b in items]
 
@@ -170,6 +194,7 @@ class MarketDataHub:
         self._rings: dict[str, SymbolReplayRing] = {}
         self._klines_1s: dict[str, KLineSeries] = {}
         self._klines_1m: dict[str, KLineSeries] = {}
+        self.long_klines: dict[str, dict[str, KLineSeries]] = {}
         self._recent_trades: dict[str, deque[dict[str, Any]]] = {}
         self._subscribers: set[SubscriberClient] = set()
         self.total_ingested_events: int = 0
@@ -183,6 +208,10 @@ class MarketDataHub:
             self._rings[symbol] = SymbolReplayRing(symbol, capacity=self.ring_capacity)
             self._klines_1s[symbol] = KLineSeries(interval_sec=1, max_bars=600)
             self._klines_1m[symbol] = KLineSeries(interval_sec=60, max_bars=600)
+            self.long_klines[symbol] = {
+                interval: KLineSeries(KLINE_SECONDS[interval], max_bars=600)
+                for interval in LONG_KLINE_INTERVALS
+            }
             self._recent_trades[symbol] = deque(maxlen=80)
 
     def subscribe(self, symbols: set[str] | None = None, max_queue_size: int = 256) -> SubscriberClient:
@@ -226,6 +255,7 @@ class MarketDataHub:
                 notional_micro = px_tick * qty * 100
                 bar_1s = self._klines_1s[sym].on_trade(eff_ts_ns, px_tick, qty, notional_micro)
                 bar_1m = self._klines_1m[sym].on_trade(eff_ts_ns, px_tick, qty, notional_micro)
+                self.update_long_klines(sym, eff_ts_ns, px_tick, qty, notional_micro)
 
                 trade_rec = {
                     "type": "TRADE",
@@ -274,6 +304,17 @@ class MarketDataHub:
     def on_trade(self, frame: dict[str, Any]) -> None:
         """Optional extension point for replay account fill notifications."""
 
+    def update_long_klines(self, symbol: str, ts_ns: int, price_tick: int, qty: int, notional_micro: int) -> None:
+        for series in self.long_klines[symbol].values():
+            series.on_trade(ts_ns, price_tick, qty, notional_micro)
+
+    def latest_long_klines(self, symbol: str) -> dict[str, dict[str, Any]]:
+        return {
+            interval: series.bars[-1].to_dict()
+            for interval, series in self.long_klines[symbol].items()
+            if series.bars
+        }
+
     def publish_snapshots(self, symbols: Iterable[str]) -> None:
         if self._subscribers:
             for symbol in symbols:
@@ -320,6 +361,7 @@ class MarketDataHub:
             "bids": bids_fmt,
             "asks": asks_fmt,
             "recent_trades": list(self._recent_trades[symbol])[:25],
+            "chart_bars": self.latest_long_klines(symbol),
         }
 
     def resync_client(self, symbol: str, from_frame_seq: int) -> dict[str, Any]:
@@ -363,6 +405,14 @@ class MarketDataHub:
 
     def get_klines(self, symbol: str, interval: str = "1s", limit: int = 200) -> list[dict[str, Any]]:
         self.ensure_symbol(symbol)
+        interval = self.kline_interval(interval)
+        if interval in self.long_klines[symbol]:
+            return self.long_klines[symbol][interval].export_bars(limit=limit)
         if interval == "1m":
             return self._klines_1m[symbol].export_bars(limit=limit)
         return self._klines_1s[symbol].export_bars(limit=limit)
+
+    def kline_interval(self, interval: str) -> str:
+        if interval == "60m":
+            return "1h"
+        return interval if interval in KLINE_SECONDS else "1s"

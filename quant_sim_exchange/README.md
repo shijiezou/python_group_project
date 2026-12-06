@@ -1,6 +1,7 @@
 # 低延迟模拟证券交易所与分布式策略回测平台（v2.0 完整交付版）
 
 > **工程定位**：完整还原现代电子证券交易所“事前风控预冻结 $\rightarrow$ 限价订单簿高速撮合 $\rightarrow$ 原子自成交防护与回滚 $\rightarrow$ 定点双录清算 $\rightarrow$ 实时序列行情广播”全闭环，并构建与之 **100% 策略接口同构** 的千万级列式存储、复权双轨、多标的共享资金池轮动与 Ray / Arrow 零拷贝分布式回测寻优平台。  
+> **完整说明书**：项目的架构拓扑、数学契约、交易规则、API/SDK 规范与实测基准详见 [系统描述与技术说明书](docs/00_project_description.md)。  
 > **目录隔离**：全部代码、编译扩展、测试与架构文档独立位于 `quant_sim_exchange/` 下，不干扰工作区根目录其他文件。
 
 ---
@@ -11,7 +12,7 @@
 | :--- | :--- | :--- |
 | **1. 高速撮合与微观订单类型** | Cython `nogil` 稠密档位侵入式双向链表 LOB + $O(1)$ 开放寻址哈希撤单；支持 `LIMIT`、`POST_ONLY`、A 股 **五档即时成交剩余撤销（`MARKET_5LVL_IOC`）** 及 `GTC / IOC / FOK`；支持 `CANCEL_OLDEST / NEWEST / BOTH` 自成交防护（STP）与 **FOK 扫盘遇 STP 100% 整单原子回滚** | 模拟委托面板、[_fast_core.pyx](src/matching/_fast_core.pyx) |
 | **2. 事前风控、双录清算与可视化审计** | 64 位精确整数定点价格（$10^{-4}$ 元）与微元现金（$10^{-6}$ 元）、防溢出 `muldiv64_ceil`、买单涨停价/委托价最坏手续费预冻结、纯比例 Maker/Taker 费率；终端内置 **「清算与风控审计看板」** 实时展示资金/持仓零误差状态灯、STP 拦截数、FOK 回滚数及预冻结托管明细 | 顶部「清算与风控看板」、[reconcile_audit.py](src/ledger/reconcile_audit.py) |
-| **3. 序列行情网关与端到端纳秒遥测** | 实时十档 L2 快照、逐笔成交、1s/1m K 线聚合、WebSocket `frame_seq` 增量补帧与全量快照回退；内置 `time.perf_counter_ns()` 三阶段延迟探针（撮合内核 / 网关至行情中枢 / WebSocket 推送端到端 `P50 / P95 / P99`）与一键 40 笔在线压测 | 顶部延迟 HUD、[latency_tracker.py](src/analytics/latency_tracker.py) |
+| **3. 序列行情网关与端到端纳秒遥测** | 实时十档 L2 快照、逐笔成交、从 1 秒到日线的七档 K 线聚合、WebSocket `frame_seq` 增量补帧与全量快照回退。内置 `time.perf_counter_ns()` 三阶段延迟探针（撮合内核 / 网关至行情中枢 / WebSocket 推送端到端 `P50 / P95 / P99`）与一键 40 笔在线压测 | 顶部延迟 HUD、[latency_tracker.py](src/analytics/latency_tracker.py) |
 | **4. 非齐次泊松订单流与多倍速仿真** | 引入非齐次泊松过程（`NHPPFlowScheduler`）动态切换「开盘簇拥流、连续均衡流、流动性瞬间枯竭、尾盘高频簇」四类盘口生态，支持终端一键切换 **`1x / 5x / 10x`** 倍速与均匀/泊松节拍 | 仿真控制面板、[simulation_agents.py](src/bots/simulation_agents.py) |
 | **5. 盘口与账户状态无损快照（Save / Load）** | 基于 SQLite `WAL` + `zlib` 序列化完整订单簿各档位 FIFO 排队序列、各账户可用/预冻结资产、K 线序列与做市商挂单上下文，支持一键保存与秒级无损恢复极端行情现场（恢复后守恒误差严格为 `0`） | 仿真控制「快照持久化」、[snapshot_store.py](src/storage/snapshot_store.py) |
 | **6. 复权因子双轨机制与防未来沙箱** | 策略信号计算采用严格无前视偏差的 **后复权连续价（`adj_factor_ppm`）** 杜绝分红送转除权跳空引发均线伪死叉；撮合挂单、涨停预冻结、滑点与分红派息入账严格采用 **真实不复权成交价**；支持口径 A（`0.7` 日常 / `1.0` 纯悲观准入）排队模型与价格穿越 100% 成交兜底 | [corporate_actions.py](src/backtest/corporate_actions.py)、[engine.py](src/backtest/engine.py) |

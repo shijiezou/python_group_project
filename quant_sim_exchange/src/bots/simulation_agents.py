@@ -26,6 +26,7 @@ from src.ledger.reconcile_audit import ReconciliationReport, run_independent_rec
 from src.market_data.hub import MarketDataHub
 from src.matching._fast_core import FastClearingExchange
 from src.strategies.builtin_strategies import DualMATrendStrategy, LiveExchangeStrategyAdapter
+from src.strategies.live_manager import LiveStrategyManager
 
 
 @dataclass(slots=True)
@@ -489,12 +490,25 @@ class MultiAgentExchangeArena:
         for sid in range(len(DEFAULT_SYMBOLS)):
             self.exchange.deposit_security(90, sid, 500_000)
 
-        # Live Isomorphic Strategy instance running on Account #2!
+        # Live Isomorphic Strategy instance running on Account #2 + Interactive LiveStrategyManager!
         self.live_iso_adapter = LiveExchangeStrategyAdapter(account_id=2, exchange=self.exchange)
         self.live_iso_strategy = DualMATrendStrategy(
             symbol="000001.SZ", fast_window=6, slow_window=20, order_qty=200, threshold_ticks=50
         )
         self.live_iso_strategy.on_init(self.live_iso_adapter)
+
+        self.live_manager = LiveStrategyManager()
+        for sp in DEFAULT_SYMBOLS:
+            self.live_manager.seed_account_position_cost(1, sp.symbol, 50_000, sp.ref_px_tick)
+            self.live_manager.seed_account_position_cost(2, sp.symbol, 20_000, sp.ref_px_tick)
+        self.live_manager.create_strategy(
+            template="dual_ma",
+            symbol="000001.SZ",
+            account_id=2,
+            params={"fast_window": 6, "slow_window": 18, "threshold_ticks": 12, "order_qty": 200, "max_position": 1600},
+            custom_name="示范策略 · 平安银行双均线趋势 (#2)",
+            strategy_id="strat_demo_ma",
+        )
 
         # Seed initial L2 order books & K-line history
         base_ns = time.time_ns() - 60_000_000_000
@@ -558,12 +572,15 @@ class MultiAgentExchangeArena:
                     self.exchange, sid, s_dir, self.next_order_id, burst_orders=3, order_qty=auto_qty, ts_ns=now_ns
                 )
 
-        # Step unmodified Isomorphic Strategy on Account #2!
+        # Step unmodified Isomorphic Strategy on Account #2 + user-configured Live Strategies!
         self.live_iso_adapter.step_from_live_snapshot(
             self.live_iso_strategy, "000001.SZ", now_ns
         )
-
-        return self.hub.ingest_from_exchange(emit_snapshots=emit_snapshots)
+        ingested = self.hub.ingest_from_exchange(emit_snapshots=False)
+        self.live_manager.step_all(self, now_ns)
+        if emit_snapshots:
+            self.hub.publish_snapshots(self.specs)
+        return ingested
 
     def inject_manual_shock(self, symbol: str, side_str: str) -> dict[str, Any]:
         sid = self.exchange.sym_to_id[symbol]

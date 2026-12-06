@@ -48,9 +48,9 @@
 
     .topbar { border-bottom: 1px solid var(--line); }
     .topbar-inner, .workspace {
-      width: min(100%, 1312px);
+      width: min(100%, 1440px);
       margin-inline: auto;
-      padding-inline: 16px;
+      padding-inline: 14px;
     }
     .topbar-inner { display: flex; align-items: center; min-height: 56px; gap: 32px; }
     .brand { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
@@ -128,90 +128,208 @@
     .ticker-px, .ticker-change { text-align: right; }
     .mobile-order-link { display: none; }
 
-    /* At 1280px: 706px market + 250px depth + 300px ticket + two 12px gutters. */
-    .workbench-grid {
-      display: grid; grid-template-columns: minmax(0, 1fr) minmax(218px, 250px) minmax(256px, 300px);
-      grid-template-areas: "market depth ticket" "account account sim";
-      align-items: start; gap: var(--gap);
+    /* Real-Exchange Pro Workbench Layout */
+    .ex-quote-ribbon {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px 18px; flex-wrap: wrap;
+      padding: 8px 14px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: var(--radius);
+      background: var(--panel);
     }
-    .market-stack { grid-area: market; display: grid; gap: var(--gap); min-width: 0; }
-    .depth-panel { grid-area: depth; }
-    .ticket-panel { grid-area: ticket; }
-    .account-panel { grid-area: account; }
-    .sim-panel { grid-area: sim; }
+    .ex-quote-main { display: flex; align-items: baseline; gap: 8px 14px; flex-wrap: wrap; }
+    .ex-quote-stats { display: flex; align-items: center; gap: 8px 18px; flex-wrap: wrap; font-size: 12px; }
+    .ex-stat-item { display: flex; flex-direction: column; gap: 1px; }
+    .ex-stat-item span { color: var(--muted); font-size: 11px; }
+    .ex-stat-item strong { color: var(--ink); font-weight: 560; font-size: 12px; }
+    .ex-tempo-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+
+    .workbench-grid {
+      display: grid; grid-template-columns: minmax(0, 1fr) 268px 324px;
+      grid-template-areas:
+        "market depth ticket"
+        "blotter blotter blotter";
+      align-items: stretch; gap: 10px;
+    }
+    .market-stack { grid-area: market; display: flex; flex-direction: column; min-width: 0; }
+    .depth-panel { grid-area: depth; display: flex; flex-direction: column; }
+    .ticket-panel { grid-area: ticket; display: flex; flex-direction: column; }
+    .blotter-dock { grid-area: blotter; min-width: 0; }
+
     .panel {
       min-width: 0; border: 1px solid var(--line); border-radius: var(--radius);
       background: var(--panel);
     }
     .panel-header {
       display: flex; align-items: center; justify-content: space-between; gap: 6px 12px;
-      min-height: 42px; padding: 7px 13px; border-bottom: 1px solid var(--rule); flex-wrap: wrap;
+      min-height: 40px; padding: 6px 12px; border-bottom: 1px solid var(--rule); flex-wrap: wrap;
     }
     .panel-title { font-size: 13px; font-weight: 640; }
     .panel-header .nav-group { gap: 14px; }
     .instrument { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
-    .quote-summary {
-      display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap;
-      padding: 9px 13px 6px;
+    .quote-price { font-size: 24px; font-weight: 660; line-height: 1.1; letter-spacing: -.025em; }
+
+    /* Multi-Indicator HUD inside K-Line Chart */
+    .chart-ind-toggles { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .ind-chip {
+      border: 1px solid var(--rule); border-radius: 5px; background: transparent; color: var(--muted);
+      padding: 1px 6px; font-size: 11px; min-height: 22px;
     }
-    .quote-price { font-size: 26px; font-weight: 620; line-height: 1.1; letter-spacing: -.025em; }
-    .quote-volume { margin-left: auto; }
+    .ind-chip[aria-pressed="true"] { color: var(--ink); border-color: rgba(166, 170, 242, .45); background: rgba(166, 170, 242, .10); }
+    .ma-hud-strip {
+      display: flex; align-items: center; gap: 3px 12px; flex-wrap: wrap;
+      padding: 5px 12px 2px; font-size: 11.5px; line-height: 1.35;
+    }
     .ohlc-bar {
       display: flex; align-items: center; gap: 2px 11px; flex-wrap: wrap;
-      min-height: 27px; padding: 2px 13px; color: var(--muted); font-size: 12px;
+      min-height: 24px; padding: 2px 12px 4px; color: var(--muted); font-size: 11.5px;
+      border-bottom: 1px solid rgba(255,255,255,.03);
     }
-    .ohlc-bar strong { margin-left: 4px; color: var(--ink); font-weight: 500; }
+    .ohlc-bar strong { margin-left: 3px; color: var(--ink); font-weight: 550; }
     #insTime { margin-left: auto; }
-    .chart-wrap { padding: 3px 9px 5px; }
+    .chart-wrap { padding: 4px 8px 6px; flex: 1 1 auto; }
     canvas { display: block; width: 100%; height: 218px; }
-    #klineCanvas { height: 223px; }
+    #klineCanvas { height: 392px; }
+    .kline-stage { position: relative; }
+    .kline-stage[data-ready] #klineCanvas { cursor: crosshair; }
+    .panel-header .kline-periods { gap: 2px 12px; flex-wrap: wrap; }
+    .kline-periods button { white-space: nowrap; }
+    .kline-cursor { position: absolute; inset: 0; pointer-events: none; }
+    .kline-vline, .kline-hline { position: absolute; }
+    .kline-vline { border-left: 1px dashed #85858f; }
+    .kline-hline { border-top: 1px dashed #85858f; }
+    .kline-axis-tag, .kline-tooltip {
+      position: absolute; color: var(--ink); background: var(--raised); border: 1px solid var(--line);
+      border-radius: 4px; white-space: nowrap; font-size: 11px; line-height: 16px;
+    }
+    .kline-axis-tag { height: 18px; padding-inline: 5px; }
+    .kline-tooltip { min-width: 126px; padding: 6px 8px; font-size: 12px; }
+    .kline-tooltip div { display: flex; justify-content: space-between; gap: 10px; }
+    .kline-tooltip dt { color: var(--muted); }
+    .kline-tooltip dd { font-weight: 550; }
+
     .table-wrap { overflow: auto; }
     .table-wrap:focus-visible { outline-offset: -2px; }
     table { width: 100%; border-collapse: collapse; white-space: nowrap; }
-    th, td { text-align: left; padding: 5px 12px; font-size: 12px; height: 29px; }
-    th { color: var(--muted); font-weight: 500; }
-    td { font-size: 13px; }
-    td { border-top: 1px solid var(--rule); }
-    .tape-scroll { height: 132px; }
-    .tape-scroll thead { position: sticky; top: 0; background: var(--panel); }
+    th, td { text-align: left; padding: 6px 12px; font-size: 12px; height: 31px; }
+    th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel); z-index: 1; }
+    td { font-size: 12.5px; border-top: 1px solid var(--rule); }
+    .tape-scroll { height: 454px; }
     .account-values { display: flex; gap: 5px 14px; flex-wrap: wrap; }
     .account-values strong { color: var(--ink); font-weight: 550; }
     .selected-row { background: var(--raised); }
-    .selected-row > :first-child { box-shadow: inset 1px 0 var(--accent); } /* taste-skill-ignore: selection line */
-    .empty { color: var(--muted); padding: 12px 13px; text-align: left; }
-    .table-wrap .empty { height: 42px; }
+    .selected-row > :first-child { box-shadow: inset 2px 0 var(--accent); }
+    .empty { color: var(--muted); padding: 14px 13px; text-align: left; }
+    .table-wrap .empty { height: 44px; }
 
+    /* Real-Exchange Order Book + Bid/Ask Ratio Bar */
     .ob-row, .ob-head {
-      display: grid; grid-template-columns: 39px minmax(0, 1fr) minmax(0, 1.15fr) 32px;
-      align-items: center; gap: 6px; padding: 0 12px; width: 100%;
-      text-align: left; white-space: nowrap; font-size: 13px;
+      display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1.1fr) 30px;
+      align-items: center; gap: 5px; padding: 0 10px; width: 100%;
+      text-align: left; white-space: nowrap; font-size: 12.5px;
     }
-    .ob-head { height: 26px; color: var(--muted); }
-    .ob-row { height: 21.25px; position: relative; isolation: isolate; border: 0; background: transparent; }
+    .ob-head { height: 25px; color: var(--muted); font-size: 11.5px; }
+    .ob-row { height: 20.5px; position: relative; isolation: isolate; border: 0; background: transparent; }
     .ob-row:hover { background: var(--raised); }
     .ob-row:focus-visible { outline-offset: -2px; }
     .ob-row > span { position: relative; }
-    .ob-bar { position: absolute; right: 0; inset-block: 1px; z-index: -1; pointer-events: none; }
-    .ob-bar-ask { background: rgba(105, 201, 160, .10); }
-    .ob-bar-bid { background: rgba(245, 130, 136, .10); }
+    .ob-bar { position: absolute; right: 0; inset-block: 1px; z-index: -1; pointer-events: none; transition: width 120ms ease; }
+    .ob-bar-ask { background: rgba(105, 201, 160, .13); }
+    .ob-bar-bid { background: rgba(245, 130, 136, .13); }
     .ob-mid {
       display: flex; align-items: baseline; justify-content: space-between; gap: 5px;
-      border-block: 1px solid var(--rule); margin-block: 3px; padding: 4px 12px;
+      border-block: 1px solid var(--rule); margin-block: 4px; padding: 6px 10px; background: rgba(255,255,255,.018);
     }
-    .ob-mid-px { font-size: 17px; font-weight: 620; }
-    .ob-list { min-height: 210px; display: flex; flex-direction: column; }
+    .ob-mid-px { font-size: 19px; font-weight: 660; letter-spacing: -.02em; }
+    .ob-list { min-height: 205px; display: flex; flex-direction: column; }
     #asksLadder { justify-content: end; }
+    .ob-pressure-wrap {
+      margin-top: auto; padding: 7px 10px 9px; border-top: 1px solid var(--rule);
+      display: grid; gap: 4px; font-size: 11.5px;
+    }
+    .ob-pressure-labels { display: flex; justify-content: space-between; align-items: center; }
+    .ob-badge-b, .ob-badge-s {
+      display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
+      border-radius: 3px; font-size: 10.5px; font-weight: 650;
+    }
+    .ob-badge-b { color: var(--color-red); border: 1px solid rgba(245, 130, 136, .45); background: rgba(245, 130, 136, .12); }
+    .ob-badge-s { color: var(--color-green); border: 1px solid rgba(105, 201, 160, .45); background: rgba(105, 201, 160, .12); }
+    .ob-pressure-bar { display: flex; height: 5px; border-radius: 3px; overflow: hidden; gap: 2px; background: var(--ground); }
+    .ob-pressure-bid { background: var(--color-red); transition: width 160ms ease; }
+    .ob-pressure-ask { background: var(--color-green); flex: 1 1 auto; }
 
-    .ticket-form, .sim-controls { padding: 10px 13px 12px; }
-    .ticket-form { display: grid; gap: 10px; }
-    .ticket-form .input, .ticket-form .select, .stepper-group > button { min-height: 36px; }
-    .ticket-form .btn-primary { min-height: 36px; }
-    .side-switch { display: flex; gap: 20px; border-bottom: 1px solid var(--rule); }
-    .side-opt { min-height: 28px; }
-    .side-opt.active-buy { --accent: var(--color-red); }
-    .side-opt.active-sell { --accent: var(--color-green); }
-    .side-opt.active-buy[aria-pressed="true"] { color: var(--color-red); }
-    .side-opt.active-sell[aria-pressed="true"] { color: var(--color-green); }
+    /* OKX / Real-Exchange Pill Order & Strategy Ticket */
+    .ticket-form, .bot-create-form { padding: 10px 12px 12px; display: grid; gap: 9px; }
+    .side-pill-track {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px;
+      border-radius: 999px; background: #161619; border: 1px solid var(--rule);
+    }
+    .side-pill-btn {
+      min-height: 32px; border: 0; border-radius: 999px; background: transparent;
+      color: var(--muted); font-weight: 640; font-size: 13px; transition: background 140ms ease, color 140ms ease;
+    }
+    .side-pill-btn.buy-active[aria-pressed="true"] { background: #d64556; color: #fff; }
+    .side-pill-btn.sell-active[aria-pressed="true"] { background: #269b74; color: #fff; }
+
+    .ex-box-field {
+      background: #17171a; border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px;
+      display: grid; gap: 2px; transition: border-color 140ms ease;
+    }
+    .ex-box-field:focus-within { border-color: var(--accent); }
+    .ex-box-top { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--muted); }
+    .ex-box-row { display: flex; align-items: center; gap: 6px; }
+    .ex-box-input {
+      width: 100%; min-width: 0; border: 0; background: transparent; color: var(--ink);
+      font-size: 14px; font-weight: 580; padding: 2px 0; outline: none; appearance: textfield;
+    }
+    .ex-box-input::-webkit-inner-spin-button, .ex-box-input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+    .ex-box-unit { color: var(--muted); font-size: 12px; font-weight: 550; white-space: nowrap; }
+    .ex-step-btn {
+      width: 24px; height: 24px; border-radius: 5px; border: 1px solid var(--line);
+      background: rgba(255,255,255,.03); color: var(--text-75); padding: 0; font-size: 14px; line-height: 1;
+    }
+    .ex-step-btn:hover:not(:disabled) { background: var(--line); color: var(--ink); }
+
+    .tpsl-toggle-row {
+      display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-75); padding-top: 2px;
+    }
+    .tpsl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .btn-submit-buy, .btn-submit-sell {
+      min-height: 38px; border-radius: 999px; border: 0; color: #fff; font-weight: 650; font-size: 13.5px;
+      transition: opacity 150ms ease;
+    }
+    .btn-submit-buy { background: #d64556; }
+    .btn-submit-sell { background: #269b74; }
+    .btn-submit-buy:hover:not(:disabled), .btn-submit-sell:hover:not(:disabled) { opacity: .88; }
+
+    /* Bottom Blotter Dock (委托 / 成交 / 资产 / 策略盯盘 / 冲击与快照) */
+    .blotter-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px 16px;
+      padding: 0 13px; min-height: 42px; border-bottom: 1px solid var(--rule); flex-wrap: wrap;
+    }
+    .blotter-tabs { display: flex; align-items: stretch; gap: 18px; overflow-x: auto; }
+    .count-pill {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px;
+      padding: 0 5px; border-radius: 999px; background: rgba(166, 170, 242, .16); color: var(--accent); font-size: 11px; margin-left: 4px;
+    }
+    .blotter-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px 12px;
+      padding: 8px 13px; border-bottom: 1px solid var(--rule); background: rgba(255,255,255,.012); flex-wrap: wrap;
+    }
+    .asset-kpi-row {
+      display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-bottom: 1px solid var(--rule);
+    }
+    .asset-kpi-cell { padding: 9px 13px; }
+    .asset-kpi-cell + .asset-kpi-cell { border-left: 1px solid var(--rule); }
+    .asset-kpi-cell dt { color: var(--muted); font-size: 11.5px; }
+    .asset-kpi-cell dd { font-size: 16px; font-weight: 630; margin-top: 2px; }
+    .source-tag {
+      display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px; font-size: 11px;
+      border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--text-75);
+    }
+    .source-tag.is-bot { border-color: rgba(166, 170, 242, .40); color: var(--accent); background: rgba(166, 170, 242, .08); }
+    .blotter-dock th, .blotter-dock td { padding: 6px 9px; }
+    .strat-signal-cell { max-width: 260px; white-space: normal; line-height: 1.35; }
+    .strat-name-cell { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+    .strat-spark { width: 78px; height: 24px; display: inline-block; vertical-align: middle; }
+    .sim-dock-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 12px 13px; }
     .field { min-width: 0; }
     .field-head {
       display: flex; justify-content: space-between; align-items: center;
@@ -434,52 +552,46 @@
     }
     .cmd-item:hover, .cmd-item.focused { background: var(--line); }
 
-    @media (max-width: 1050px) {
+    @media (max-width: 1080px) {
       .workbench-grid {
-        grid-template-columns: minmax(0, 1fr) minmax(232px, 280px);
-        grid-template-areas: "market depth" "ticket ticket" "account sim";
+        grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
+        grid-template-areas: "market market" "ticket depth" "blotter blotter";
       }
       .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .kpi-card:nth-child(4) { border-left: 0; }
       .kpi-card:nth-child(n+4) { border-top: 1px solid var(--rule); }
-    }
-    @media (641px <= width <= 1050px) {
-      .ticket-form { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
-      .ticket-form :is(.side-switch, .ticket-status) { grid-column: 1 / -1; }
-      .ticket-form .btn-primary { align-self: center; }
+      .asset-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .sim-dock-grid { grid-template-columns: minmax(0, 1fr); }
     }
     @media (max-width: 640px) {
-      .topbar-inner, .workspace { padding-inline: 16px; }
+      .topbar-inner, .workspace { padding-inline: 12px; }
       .topbar-inner { min-height: 47px; gap: 0 10px; flex-wrap: wrap; padding-top: 7px; }
       .topbar nav { order: 3; width: 100%; min-height: 38px; }
       .top-tools { gap: 8px; }
       .cmd-trigger kbd { display: none; }
-      .workspace { padding-top: 14px; }
-      .page-heading { margin-bottom: 10px; }
-      .page-heading h1 { font-size: 21px; }
+      .workspace { padding-top: 12px; }
       .ticker-strip { grid-template-columns: repeat(min(2, var(--ticker-columns, 4)), minmax(0, 1fr)); }
       .ticker-card { padding: 8px 10px; }
       .ticker-card.active::after { left: 10px; }
       .ticker-card:nth-child(3) { border-left: 0; }
       .ticker-card:nth-child(n+3) { border-top: 1px solid var(--line); }
       .workbench-grid {
-        grid-template-columns: minmax(0, 1fr);
-        grid-template-areas: "market" "ticket" "depth" "account" "sim";
+        grid-template-columns: minmax(0, 1.08fr) minmax(156px, 0.92fr);
+        grid-template-areas: "market market" "ticket depth" "blotter blotter";
       }
-      #klineCanvas { height: 195px; }
-      .tape-scroll { height: 88px; }
+      #klineCanvas { height: 260px; }
+      .tape-scroll { height: 280px; }
       .mobile-order-link { display: inline-flex; align-items: center; text-decoration: none; }
       #orderForm { scroll-margin-top: 8px; }
-      .quote-volume { margin-left: 0; }
-      .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-strip, .asset-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .kpi-card:nth-child(n+3) { border-top: 1px solid var(--rule); }
       .kpi-card:nth-child(odd) { border-left: 0; }
       .kpi-card:nth-child(even) { border-left: 1px solid var(--rule); }
       .bt-charts-row { grid-template-columns: minmax(0, 1fr); }
       .bt-actions { width: 100%; }
       .bt-actions .select, .bt-actions .btn-primary { flex: 1 1 auto; }
-      .ob-row { height: 28px; }
-      .btn-xs, .chip-btn { min-height: 29px; }
+      .ob-row { height: 24px; }
+      .btn-xs, .chip-btn { min-height: 27px; }
     }
     @media (prefers-reduced-motion: reduce) { .btn-primary { transition: none; } }
   </style>
@@ -506,21 +618,55 @@
   </header>
 
   <main class="workspace">
-    <section id="viewLive" class="view-section active" aria-labelledby="liveTitle">
-      <div class="page-heading">
-        <h1 id="liveTitle">模拟交易</h1>
-        <div class="status-line">
-          <span class="tag"><span id="auditDot" class="dot"></span><span id="auditText">待核验</span></span>
-          <span>端到端延迟 <strong id="hudLatLabel" style="color:var(--text-100); font-weight:550;">–</strong></span>
-          <span>行情序列 <span id="seqLabel">–</span></span>
-          <button type="button" id="openAuditDrawerBtn" class="btn-ghost btn-xs" onclick="openAuditDrawer()">清算与风控看板</button>
+    <section id="viewLive" class="view-section active" aria-label="模拟交易与实时策略盯盘">
+      <h1 id="liveTitle" hidden>模拟交易</h1>
+
+      <div id="tickerStrip" class="ticker-strip" role="group" aria-label="选择交易标的">
+        <p class="empty">正在加载标的…</p>
+      </div>
+
+      <div class="ex-quote-ribbon" aria-label="实时行情报价与仿真节拍">
+        <div class="ex-quote-main">
+          <div>
+            <div style="display:flex; align-items:baseline; gap:8px;">
+              <strong id="chartTitle" style="font-size:15px; font-weight:660;">标的行情</strong>
+              <span id="ticketSymLabel" class="muted">–</span>
+            </div>
+            <span id="chartLimitMeta" class="muted">–</span>
+          </div>
+          <div style="display:flex; align-items:baseline; gap:6px; padding-left:6px;">
+            <strong id="quotePrice" class="quote-price">–</strong>
+            <span id="quoteUnit" class="muted">元</span>
+            <span id="quoteChange" class="muted"></span>
+          </div>
+        </div>
+
+        <div class="ex-quote-stats">
+          <div class="ex-stat-item"><span>窗口最高 / 最低</span><strong id="statHighLow">– / –</strong></div>
+          <div class="ex-stat-item"><span>累计成交量</span><strong id="quoteVolume">–</strong></div>
+          <div class="ex-stat-item"><span>累计成交额</span><strong id="statTurnover">–</strong></div>
+          <div class="ex-stat-item"><span>行情序列 / 端到端延迟</span><strong><span id="seqLabel">–</span> · <span id="hudLatLabel">–</span></strong></div>
+          <div class="ex-stat-item"><span>双录账本状态</span><span class="tag"><span id="auditDot" class="dot"></span><strong id="auditText">待核验</strong></span></div>
+        </div>
+
+        <div class="ex-tempo-tools">
+          <span id="simStateTag" class="tag"><span class="dot"></span>连接中</span>
+          <button type="button" id="simToggleBtn" class="btn-ghost btn-xs" onclick="toggleSim()">暂停仿真</button>
+          <div class="speed-pills" role="group" aria-label="仿真倍速">
+            <button type="button" class="speed-pill" data-speed="1" aria-pressed="true" onclick="changeSimSpeed(1)">1x</button>
+            <button type="button" class="speed-pill" data-speed="5" aria-pressed="false" onclick="changeSimSpeed(5)">5x</button>
+            <button type="button" class="speed-pill" data-speed="10" aria-pressed="false" onclick="changeSimSpeed(10)">10x</button>
+            <button type="button" id="poissonModeBtn" class="speed-pill" aria-pressed="true" onclick="togglePoissonFlow()" title="非齐次泊松过程订单流聚集与流动性枯竭">泊松流</button>
+          </div>
+          <span id="flowRegimeText" class="muted" style="font-size:11.5px;">连续均衡流</span>
+          <button type="button" id="openAuditDrawerBtn" class="btn-ghost btn-xs" onclick="openAuditDrawer()">清算看板</button>
           <button type="button" id="replayConfigBtn" class="btn-ghost btn-xs" aria-expanded="false" aria-controls="replayConfig">历史回放</button>
           <a class="btn-ghost btn-xs mobile-order-link" href="#orderForm">下单</a>
         </div>
       </div>
 
       <section id="replayConfig" class="panel replay-panel" aria-labelledby="replayTitle" hidden>
-        <header class="panel-header"><h2 id="replayTitle" class="panel-title">历史行情</h2><span class="panel-sub">新浪财经 · 沪深 A 股 · 不复权</span></header>
+        <header class="panel-header"><h2 id="replayTitle" class="panel-title">历史行情回放配置</h2><span class="panel-sub">新浪财经 · 沪深 A 股 · 支持在回放盘口挂载实盘策略</span></header>
         <form id="replayForm" class="replay-form">
           <label class="field"><span class="field-label">股票代码（逗号分隔）</span>
             <input id="replaySymbols" class="input" value="000001.SZ, 300750.SZ, 600519.SH" required>
@@ -556,216 +702,434 @@
         <p id="replayError" class="muted" role="status" hidden></p>
       </section>
 
-      <div id="tickerStrip" class="ticker-strip" role="group" aria-label="选择模拟标的">
-        <p class="empty">正在加载标的…</p>
-      </div>
-
       <div class="workbench-grid">
+        <!-- Column 1: Real-Time Market-Watch K-Line Chart -->
         <div class="market-stack">
-          <section class="panel">
+          <section class="panel" style="display:flex; flex-direction:column; height:100%;">
             <header class="panel-header">
-              <div class="instrument">
-                <h2 id="chartTitle" class="panel-title">标的行情</h2>
-                <span id="chartLimitMeta" class="panel-sub"></span>
+              <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                <span id="historicalChartPeriod" class="panel-sub" hidden></span>
+                <div id="liveChartIntervals" class="nav-group kline-periods" role="group" aria-label="K 线周期">
+                  <button type="button" class="nav-btn active" data-interval="1s" aria-pressed="true">1秒</button>
+                  <button type="button" class="nav-btn" data-interval="1m" aria-pressed="false">1分</button>
+                  <button type="button" class="nav-btn" data-interval="5m" aria-pressed="false">5分</button>
+                  <button type="button" class="nav-btn" data-interval="15m" aria-pressed="false">15分</button>
+                  <button type="button" class="nav-btn" data-interval="30m" aria-pressed="false">30分</button>
+                  <button type="button" class="nav-btn" data-interval="1h" aria-pressed="false">1时</button>
+                  <button type="button" class="nav-btn" data-interval="1d" aria-pressed="false">1日</button>
+                  <button id="resetKlineZoom" type="button" class="text-button muted" title="恢复默认缩放并回到最新 K 线" disabled>回到最新</button>
+                </div>
+                <div class="chart-ind-toggles" role="group" aria-label="技术指标与盯盘图层">
+                  <button type="button" id="indMaBtn" class="ind-chip" aria-pressed="true" onclick="toggleChartIndicator('ma')">MA</button>
+                  <button type="button" id="indEmaBtn" class="ind-chip" aria-pressed="true" onclick="toggleChartIndicator('ema')">EMA</button>
+                  <button type="button" id="indSrBtn" class="ind-chip" aria-pressed="true" onclick="toggleChartIndicator('sr')">阻力/支撑</button>
+                  <button type="button" id="indMarksBtn" class="ind-chip" aria-pressed="true" onclick="toggleChartIndicator('marks')">持仓成本与B/S点</button>
+                </div>
               </div>
-              <span id="historicalChartPeriod" class="panel-sub" hidden></span>
-              <div id="liveChartIntervals" class="nav-group" role="group" aria-label="K 线周期">
-                <button type="button" id="int1sBtn" class="nav-btn active" aria-pressed="true" onclick="setKlineInterval('1s')">1 秒</button>
-                <button type="button" id="int1mBtn" class="nav-btn" aria-pressed="false" onclick="setKlineInterval('1m')">1 分</button>
-              </div>
+              <button type="button" id="liveWatchBanner" class="text-button muted" style="font-size:11.5px;" onclick="switchAccountTab('strat')">策略盯盘就绪</button>
             </header>
-            <div class="quote-summary">
-              <strong id="quotePrice" class="quote-price">–</strong><span id="quoteUnit" class="muted">元</span>
-              <span id="quoteChange" class="muted"></span>
-              <span id="quoteVolume" class="quote-volume muted">成交量 –</span>
+            <div id="maHudStrip" class="ma-hud-strip">
+              <span id="ma5Val" style="color:#f5b942">MA5: –</span>
+              <span id="ma10Val" style="color:#d977f5">MA10: –</span>
+              <span id="ma20Val" style="color:#38bdf8">MA20: –</span>
+              <span id="ema5Val" style="color:#fb923c">EMA5: –</span>
+              <span id="ema10Val" style="color:#a78bfa">EMA10: –</span>
+              <span id="ema20Val" style="color:#2dd4bf">EMA20: –</span>
+              <span style="margin-left:auto;"><span style="color:#f58288">阻力 <span id="klineResistance">–</span></span> · <span style="color:#e6ba70">支撑 <span id="klineSupport">–</span></span></span>
             </div>
             <div class="ohlc-bar">
               <span>开<strong id="insO">–</strong></span><span>高<strong id="insH">–</strong></span>
               <span>低<strong id="insL">–</strong></span><span>收<strong id="insC">–</strong></span>
-              <span>量<strong id="insV">–</strong></span><span id="insTime"></span>
+              <span>量<strong id="insV">–</strong></span>
+              <span id="klineSource" hidden></span><span id="insTime"></span>
             </div>
-            <div class="chart-wrap"><canvas id="klineCanvas" aria-label="价格 K 线与成交量" role="img"></canvas></div>
-          </section>
-
-          <section class="panel">
-            <header class="panel-header">
-              <h2 id="tapeTitle" class="panel-title">逐笔成交</h2>
-              <button type="button" id="resyncBtn" class="btn-ghost btn-xs" onclick="testGapResync()" disabled>校验补帧</button>
-            </header>
-            <div class="table-wrap tape-scroll" tabindex="0" role="region" aria-label="逐笔成交明细">
-              <table>
-                <thead><tr><th>序列</th><th>方向</th><th class="num-right">成交价（元）</th><th class="num-right">数量（股）</th></tr></thead>
-                <tbody id="tapeBody"><tr><td colspan="4" class="empty">正在加载成交…</td></tr></tbody>
-              </table>
+            <div class="chart-wrap">
+              <div class="kline-stage" id="klineStage">
+                <canvas id="klineCanvas" aria-label="价格 K 线与策略实时盯盘图" role="img"></canvas>
+                <div id="klineCursor" class="kline-cursor" hidden>
+                  <span id="klineVLine" class="kline-vline" aria-hidden="true"></span>
+                  <span id="klineHLine" class="kline-hline" aria-hidden="true"></span>
+                  <time id="klineTimeTag" class="kline-axis-tag"></time>
+                  <span id="klinePriceTag" class="kline-axis-tag"></span>
+                  <dl id="klineTooltip" class="kline-tooltip" hidden>
+                    <div><dt>最高价</dt><dd id="klineHoverHigh"></dd></div>
+                    <div><dt>最低价</dt><dd id="klineHoverLow"></dd></div>
+                    <div><dt id="klineChangeLabel">涨跌幅</dt><dd id="klineHoverChange"></dd></div>
+                  </dl>
+                </div>
+              </div>
             </div>
           </section>
         </div>
 
+        <!-- Column 2: Ten-Level Order Book + Market Tape Tabs + Bid/Ask Ratio Bar -->
         <section class="panel depth-panel">
           <header class="panel-header">
-            <h2 id="depthTitle" class="panel-title">十档盘口</h2>
-            <span class="panel-sub">点选价格填入委托</span>
+            <div class="nav-group" role="group" aria-label="盘口与成交切换">
+              <button type="button" id="depthViewBtn" class="nav-btn active" aria-pressed="true" onclick="switchBookPane('depth')"><span id="depthTitle">盘口深度</span></button>
+              <button type="button" id="tapeViewBtn" class="nav-btn" aria-pressed="false" onclick="switchBookPane('tape')"><span id="tapeTitle">最新成交</span></button>
+            </div>
+            <button type="button" id="resyncBtn" class="btn-ghost btn-xs" onclick="testGapResync()" disabled title="校验 WebSocket 序列连续性">补帧</button>
           </header>
-          <div class="ob-head"><span>档位</span><span class="num-right">价格</span><span class="num-right">数量</span><span class="num-right">笔数</span></div>
-          <div id="asksLadder" class="ob-list" role="group" aria-label="卖盘"><p class="empty">正在加载卖盘…</p></div>
-          <div class="ob-mid"><strong id="midLastPx" class="ob-mid-px">–</strong><span id="midSpread" class="panel-sub">价差 –</span></div>
-          <div id="bidsLadder" class="ob-list" role="group" aria-label="买盘"><p class="empty">正在加载买盘…</p></div>
+
+          <div id="bookDepthPane" style="display:flex; flex-direction:column; flex:1 1 auto;">
+            <div class="ob-head"><span>档位</span><span class="num-right">价格(CNY)</span><span class="num-right">数量(股)</span><span class="num-right">笔数</span></div>
+            <div id="asksLadder" class="ob-list" role="group" aria-label="卖盘"><p class="empty">正在加载卖盘…</p></div>
+            <div class="ob-mid">
+              <strong id="midLastPx" class="ob-mid-px">–</strong>
+              <span id="midSpread" class="panel-sub" style="font-size:11.5px;">价差 –</span>
+            </div>
+            <div id="bidsLadder" class="ob-list" role="group" aria-label="买盘"><p class="empty">正在加载买盘…</p></div>
+            <div class="ob-pressure-wrap" aria-label="十档买卖挂单力量对比">
+              <div class="ob-pressure-labels">
+                <span><i class="ob-badge-b" style="font-style:normal;">B</i> <strong id="obBidPct" class="px-up">50%</strong></span>
+                <span class="muted" style="font-size:11px;">十档委比</span>
+                <span><strong id="obAskPct" class="px-down">50%</strong> <i class="ob-badge-s" style="font-style:normal;">S</i></span>
+              </div>
+              <div class="ob-pressure-bar">
+                <div id="obBidRatioBar" class="ob-pressure-bid" style="width:50%;"></div>
+                <div class="ob-pressure-ask"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="bookTapePane" class="table-wrap tape-scroll" hidden tabindex="0" role="region" aria-label="逐笔成交明细">
+            <table>
+              <thead><tr><th>序列</th><th>方向</th><th class="num-right">成交价</th><th class="num-right">数量(股)</th></tr></thead>
+              <tbody id="tapeBody"><tr><td colspan="4" class="empty">正在加载成交…</td></tr></tbody>
+            </table>
+          </div>
         </section>
 
+        <!-- Column 3: Real-Exchange Dual-Mode Ticket (手动交易 | 策略交易 Bot) -->
         <section class="panel ticket-panel">
-          <header class="panel-header"><h2 class="panel-title">模拟委托</h2><span id="ticketSymLabel" class="panel-sub">–</span></header>
+          <header class="panel-header">
+            <div class="nav-group" role="group" aria-label="下单模式">
+              <button type="button" id="ticketModeManualBtn" class="nav-btn active" aria-pressed="true" onclick="switchTicketMode('manual')">手动委托</button>
+              <button type="button" id="ticketModeBotBtn" class="nav-btn" aria-pressed="false" onclick="switchTicketMode('bot')">策略交易</button>
+            </div>
+            <span class="panel-sub">账户 #1</span>
+          </header>
+
+          <!-- Mode A: Manual Order Entry (OKX / Real Exchange Style) -->
           <form class="ticket-form" id="orderForm" tabindex="-1" novalidate>
-            <div class="side-switch" role="group" aria-label="买卖方向">
-              <button type="button" id="sideBuyTab" class="side-opt active-buy" aria-pressed="true" onclick="setOrderSide('BUY')">买入</button>
-              <button type="button" id="sideSellTab" class="side-opt active-sell" aria-pressed="false" onclick="setOrderSide('SELL')">卖出</button>
+            <div class="side-pill-track" role="group" aria-label="买卖方向">
+              <button type="button" id="sideBuyTab" class="side-pill-btn buy-active" aria-pressed="true" onclick="setOrderSide('BUY')">买入</button>
+              <button type="button" id="sideSellTab" class="side-pill-btn sell-active" aria-pressed="false" onclick="setOrderSide('SELL')">卖出</button>
             </div>
-            <div class="field">
-              <div class="field-head"><label class="field-label" for="orderTypeSelect">委托类型</label></div>
-              <select id="orderTypeSelect" class="select" onchange="onOrderTypeChange()">
+
+            <div style="display:grid; grid-template-columns: 1.25fr 0.95fr; gap:6px;">
+              <select id="orderTypeSelect" class="select" aria-label="委托类型" onchange="onOrderTypeChange()">
                 <option value="LIMIT">限价委托</option>
-                <option value="MARKET_5LVL_IOC">五档市价，余量撤销</option>
-                <option value="POST_ONLY">仅挂单（Post-Only）</option>
+                <option value="MARKET_5LVL_IOC">五档市价剩撤</option>
+                <option value="POST_ONLY">仅挂单 Maker</option>
+              </select>
+              <select id="tifSelect" class="select" aria-label="有效方式" onchange="updateOrderPreview()">
+                <option value="GTC">GTC 有效</option>
+                <option value="IOC">IOC 即成剩撤</option>
+                <option value="FOK">FOK 全成或撤</option>
               </select>
             </div>
-            <div class="field">
-              <div class="field-head">
-                <label class="field-label" for="tifSelect">有效方式</label><span class="field-hint">自成交时撤旧单</span>
-              </div>
-              <select id="tifSelect" class="select" onchange="updateOrderPreview()">
-                <option value="GTC">撤销前有效（GTC）</option>
-                <option value="IOC">立即成交，余量撤销（IOC）</option>
-                <option value="FOK">全部成交或撤销（FOK）</option>
-              </select>
-            </div>
-            <div class="field">
-              <div class="field-head">
-                <label class="field-label" for="orderPriceInput">价格（元）</label>
-                <div class="button-row">
-                  <button type="button" class="text-button" onclick="fillTouchPrice('BID')">买一</button>
-                  <button type="button" class="text-button" onclick="fillTouchPrice('ASK')">卖一</button>
+
+            <div class="ex-box-field">
+              <div class="ex-box-top">
+                <label for="orderPriceInput">价格 (CNY)</label>
+                <div class="button-row" style="gap:8px;">
+                  <button type="button" class="text-button" style="color:var(--color-red);" onclick="fillTouchPrice('BID')">买一</button>
+                  <button type="button" class="text-button" style="color:var(--color-green);" onclick="fillTouchPrice('ASK')">卖一</button>
                 </div>
               </div>
-              <div class="stepper-group">
-                <button type="button" class="btn-ghost" data-price-step aria-label="降低一档价格" onclick="stepPrice(-1)">−</button>
-                <input id="orderPriceInput" class="input" type="number" inputmode="decimal" step="0.01" oninput="updateOrderPreview()">
-                <button type="button" class="btn-ghost" data-price-step aria-label="提高一档价格" onclick="stepPrice(1)">+</button>
+              <div class="ex-box-row">
+                <input id="orderPriceInput" class="ex-box-input" type="number" inputmode="decimal" step="0.01" oninput="updateOrderPreview()">
+                <button type="button" class="ex-step-btn" data-price-step aria-label="降低一档价格" onclick="stepPrice(-1)">−</button>
+                <button type="button" class="ex-step-btn" data-price-step aria-label="提高一档价格" onclick="stepPrice(1)">+</button>
               </div>
             </div>
-            <div class="field">
-              <div class="field-head">
-                <label class="field-label" for="orderQtyInput">数量（股）</label>
-                <span id="maxTradableHint" class="field-hint">可买 – 股</span>
+
+            <div class="ex-box-field">
+              <div class="ex-box-top">
+                <label for="orderQtyInput">数量</label>
+                <span id="maxTradableHint">可买 – 股</span>
               </div>
-              <input id="orderQtyInput" class="input" type="number" inputmode="numeric" step="1" min="1" value="200" oninput="editOrderQty()">
-              <div class="quick-chips">
-                <button type="button" class="chip-btn" onclick="setQuickQty(100)">100</button>
-                <button type="button" class="chip-btn" onclick="setQuickQty(500)">500</button>
-                <button type="button" class="chip-btn" onclick="setQuickQty(1000)">1,000</button>
-              </div>
-              <div class="order-ratio">
-                <div class="field-head">
-                  <label id="orderRatioLabel" class="field-label" for="orderRatioInput">可用资金比例</label>
-                  <output id="orderRatioValue" class="field-hint" for="orderRatioInput">手动数量</output>
-                </div>
-                <div id="orderRatioTrack" class="ratio-track">
-                  <input id="orderRatioInput" class="ratio-input" type="range" min="0" max="100" step="1" value="0" disabled>
-                </div>
-                <div class="ratio-marks" role="group" aria-label="仓位比例快捷档位">
-                  <button type="button" class="text-button ratio-mark" data-order-ratio="0" aria-pressed="false" disabled>0%</button>
-                  <button type="button" class="text-button ratio-mark" data-order-ratio="25" aria-pressed="false" disabled>25%</button>
-                  <button type="button" class="text-button ratio-mark" data-order-ratio="50" aria-pressed="false" disabled>50%</button>
-                  <button type="button" class="text-button ratio-mark" data-order-ratio="75" aria-pressed="false" disabled>75%</button>
-                  <button type="button" class="text-button ratio-mark" data-order-ratio="100" aria-label="100% 全仓" aria-pressed="false" disabled>100%</button>
-                </div>
+              <div class="ex-box-row">
+                <input id="orderQtyInput" class="ex-box-input" type="number" inputmode="numeric" step="1" min="1" value="200" oninput="editOrderQty()">
+                <span class="ex-box-unit">股</span>
               </div>
             </div>
-            <dl class="order-summary">
+
+            <div class="order-ratio" style="margin-top:0;">
+              <div class="field-head" style="min-height:18px; margin-bottom:1px;">
+                <label id="orderRatioLabel" class="muted" style="font-size:11px;" for="orderRatioInput">仓位比例</label>
+                <output id="orderRatioValue" class="muted" style="font-size:11px;" for="orderRatioInput">手动数量</output>
+              </div>
+              <div id="orderRatioTrack" class="ratio-track">
+                <input id="orderRatioInput" class="ratio-input" type="range" min="0" max="100" step="1" value="0" disabled>
+              </div>
+              <div class="ratio-marks" style="height:22px;" role="group" aria-label="仓位比例快捷档位">
+                <button type="button" class="text-button ratio-mark" data-order-ratio="0" aria-pressed="false" disabled>0%</button>
+                <button type="button" class="text-button ratio-mark" data-order-ratio="25" aria-pressed="false" disabled>25%</button>
+                <button type="button" class="text-button ratio-mark" data-order-ratio="50" aria-pressed="false" disabled>50%</button>
+                <button type="button" class="text-button ratio-mark" data-order-ratio="75" aria-pressed="false" disabled>75%</button>
+                <button type="button" class="text-button ratio-mark" data-order-ratio="100" aria-label="100% 全仓" aria-pressed="false" disabled>100%</button>
+              </div>
+            </div>
+
+            <div class="ex-box-field">
+              <div class="ex-box-top">
+                <label for="orderAmountInput">预估成交额</label>
+                <span class="muted">按百股整手换算</span>
+              </div>
+              <div class="ex-box-row">
+                <input id="orderAmountInput" class="ex-box-input" type="number" inputmode="decimal" step="100" placeholder="0.00" oninput="editOrderAmount()">
+                <span class="ex-box-unit">CNY</span>
+              </div>
+            </div>
+
+            <dl class="order-summary" style="padding-block:5px;">
               <div class="summary-line"><dt id="availResourceLabel">可用资金</dt><dd><strong id="availResourceVal">–</strong></dd></div>
-              <div class="summary-line"><dt id="freezeEstLabel">预计冻结</dt><dd><strong id="freezeEstVal">–</strong></dd></div>
+              <div class="summary-line"><dt id="freezeEstLabel">预计冻结(含费)</dt><dd><strong id="freezeEstVal">–</strong></dd></div>
             </dl>
-            <button id="submitOrderBtn" type="submit" class="btn-primary" disabled>提交买入委托</button>
+
+            <div class="tpsl-toggle-row">
+              <label class="bot-fixed" style="color:var(--text-75); cursor:pointer;">
+                <input id="enableTpSlCheck" type="checkbox" onchange="toggleTpSlBox()">
+                附带止盈 / 止损盯盘
+              </label>
+              <span class="muted" style="font-size:11px;">触发后五档市价平仓</span>
+            </div>
+            <div id="tpSlBox" class="tpsl-grid" hidden>
+              <div class="ex-box-field">
+                <div class="ex-box-top"><label for="tpPriceInput">止盈触发价</label></div>
+                <div class="ex-box-row">
+                  <input id="tpPriceInput" class="ex-box-input" type="number" step="0.01" placeholder="选填">
+                  <span class="ex-box-unit">CNY</span>
+                </div>
+              </div>
+              <div class="ex-box-field">
+                <div class="ex-box-top"><label for="slPriceInput">止损触发价</label></div>
+                <div class="ex-box-row">
+                  <input id="slPriceInput" class="ex-box-input" type="number" step="0.01" placeholder="选填">
+                  <span class="ex-box-unit">CNY</span>
+                </div>
+              </div>
+            </div>
+
+            <button id="submitOrderBtn" type="submit" class="btn-submit-buy" disabled>买入</button>
             <p id="ticketStatus" class="ticket-status" role="status"></p>
+          </form>
+
+          <!-- Mode B: Live Strategy Trading Bot Creator -->
+          <form id="liveBotForm" class="bot-create-form" hidden>
+            <label class="field">
+              <span class="field-label">实盘策略类型</span>
+              <select id="liveBotTplSelect" class="select" onchange="renderLiveBotParamInputs()">
+                <option value="dual_ma">双均线趋势跟踪 (CTA 金叉死叉)</option>
+                <option value="grid_maker">盘口区间网格做市 (高抛低吸)</option>
+                <option value="rsi_reversion">RSI 超买超卖均值回归</option>
+                <option value="twap_exec">TWAP 时间加权匀速拆单</option>
+                <option value="tp_sl_guard">条件止盈 / 止损独立盯盘</option>
+              </select>
+            </label>
+            <p id="liveBotTplDesc" class="muted" style="font-size:11.5px; line-height:1.4;"></p>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;">
+              <label class="field">
+                <span class="field-label">交易标的</span>
+                <select id="liveBotSymSelect" class="select"></select>
+              </label>
+              <label class="field">
+                <span class="field-label">资金账户</span>
+                <select id="liveBotAccSelect" class="select">
+                  <option value="1" selected>主交易账户 (#1)</option>
+                  <option value="2">策略专用账户 (#2)</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="liveBotParamsBox" style="display:grid; grid-template-columns: 1fr 1fr; gap:6px;"></div>
+
+            <label class="field">
+              <span class="field-label">策略备注名称（选填）</span>
+              <input id="liveBotNameInput" class="input" type="text" maxlength="36" placeholder="留空自动按模板命名">
+            </label>
+
+            <button type="submit" id="createLiveBotBtn" class="btn-primary" style="min-height:38px; border-radius:999px;">启动实盘策略并盯盘</button>
+            <p id="liveBotCreateStatus" class="ticket-status" role="status"></p>
           </form>
         </section>
 
-        <section class="panel account-panel" aria-label="模拟账户 1">
-          <header class="panel-header">
-            <div class="nav-group" role="group" aria-label="账户明细">
-              <button type="button" id="subTabPos" class="nav-btn active" aria-pressed="true" onclick="switchAccountTab('pos')">账户持仓</button>
-              <button type="button" id="subTabOrd" class="nav-btn" aria-pressed="false" onclick="switchAccountTab('ord')">挂单 <span id="openOrdCount">–</span></button>
+        <!-- Bottom Full-Width Multi-Tab Exchange Blotter Dock (委托 / 成交 / 资产 / 策略 / 冲击与快照) -->
+        <section class="panel blotter-dock account-panel" aria-label="委托、资产与实盘策略工作台">
+          <header class="blotter-header">
+            <div class="blotter-tabs" role="group" aria-label="底部交易与策略面板切换">
+              <button type="button" id="subTabOrd" class="nav-btn active" aria-pressed="true" onclick="switchAccountTab('ord')">当前委托<span id="openOrdCount" class="count-pill">0</span></button>
+              <button type="button" id="subTabHist" class="nav-btn" aria-pressed="false" onclick="switchAccountTab('hist')">历史委托与成交<span id="histFillCount" class="count-pill">0</span></button>
+              <button type="button" id="subTabPos" class="nav-btn" aria-pressed="false" onclick="switchAccountTab('pos')">资产与持仓</button>
+              <button type="button" id="subTabStrat" class="nav-btn" aria-pressed="false" onclick="switchAccountTab('strat')">策略交易与实时盯盘<span id="liveStratCount" class="count-pill">1</span></button>
+              <button type="button" id="subTabSim" class="nav-btn" aria-pressed="false" onclick="switchAccountTab('sim')">盘口冲击与快照设置</button>
             </div>
             <div class="account-values panel-sub">
               <span>总权益 <strong id="accTotalEq">–</strong> 元</span>
               <span>冻结现金 <strong id="accFrozenCash">–</strong> 元</span>
+              <span>运行策略盈亏 <strong id="hdrLiveStratPnl">0.00</strong> 元</span>
             </div>
           </header>
-          <div id="accountPosPane" class="table-wrap" tabindex="0" role="region" aria-label="持仓详情">
-            <table>
-              <thead><tr><th>标的</th><th class="num-right">可用股数</th><th class="num-right">冻结股数</th><th class="num-right">总持仓</th><th class="num-right">最新价（元）</th><th class="num-right">市值（元）</th></tr></thead>
-              <tbody id="posTableBody"><tr><td colspan="6" class="empty">正在加载账户…</td></tr></tbody>
-            </table>
-          </div>
-          <div id="accountOrdPane" class="table-wrap" hidden tabindex="0" role="region" aria-label="挂单详情">
-            <table>
-              <thead><tr><th>委托编号</th><th>标的</th><th>方向</th><th class="num-right">价格（元）</th><th class="num-right">未成交股数</th><th class="num-right">冻结资金（元）</th><th class="num-right">操作</th></tr></thead>
-              <tbody id="openOrdersBody"><tr><td colspan="7" class="empty">正在加载账户…</td></tr></tbody>
-            </table>
-          </div>
-        </section>
 
-        <section class="panel sim-panel">
-          <header class="panel-header"><h2 class="panel-title">仿真控制</h2><span id="simStateTag" class="tag"><span class="dot"></span>连接中</span></header>
-          <div class="sim-controls">
-            <button type="button" id="simToggleBtn" class="btn-ghost" onclick="toggleSim()">暂停仿真</button>
-            <button type="button" class="btn-ghost" onclick="runAudit()">核验账本</button>
-            <button type="button" id="buyShockBtn" class="btn-ghost" onclick="triggerShock('BUY')">买方扫五档</button>
-            <button type="button" id="sellShockBtn" class="btn-ghost" onclick="triggerShock('SELL')">卖方扫五档</button>
-          </div>
-          <div class="speed-bar" aria-label="回放倍速与泊松订单流">
-            <div class="speed-pills" role="group" aria-label="仿真倍速">
-              <span class="muted">倍速</span>
-              <button type="button" class="speed-pill" data-speed="1" aria-pressed="true" onclick="changeSimSpeed(1)">1x</button>
-              <button type="button" class="speed-pill" data-speed="5" aria-pressed="false" onclick="changeSimSpeed(5)">5x</button>
-              <button type="button" class="speed-pill" data-speed="10" aria-pressed="false" onclick="changeSimSpeed(10)">10x</button>
-              <button type="button" id="poissonModeBtn" class="speed-pill" aria-pressed="true" onclick="togglePoissonFlow()" title="切换非齐次泊松过程订单流聚集与流动性枯竭仿真">泊松流</button>
-            </div>
-            <span id="flowRegimeText" class="muted">连续均衡流</span>
-          </div>
-          <p id="auditSummaryText" class="audit-summary muted"></p>
-          <details id="snapshotConfig" class="bot-settings">
-            <summary>盘口与账户快照持久化（Save / Load）</summary>
-            <div>
-              <div class="snap-save-row">
-                <input id="snapLabelInput" class="input" type="text" maxlength="48" placeholder="输入快照名称（如：极端扫盘前现场）" value="盘口状态快照">
-                <button type="button" id="saveSnapBtn" class="btn-ghost" onclick="saveCurrentSnapshot()">保存快照</button>
+          <!-- Tab 1: Open Orders (当前委托) -->
+          <div id="accountOrdPane">
+            <div class="blotter-toolbar">
+              <div class="speed-pills" role="group" aria-label="挂单来源筛选">
+                <button type="button" class="speed-pill" data-ord-filter="ALL" aria-pressed="true" onclick="setOpenOrderFilter('ALL')">全部挂单</button>
+                <button type="button" class="speed-pill" data-ord-filter="MANUAL" aria-pressed="false" onclick="setOpenOrderFilter('MANUAL')">仅手动委托</button>
+                <button type="button" class="speed-pill" data-ord-filter="STRATEGY" aria-pressed="false" onclick="setOpenOrderFilter('STRATEGY')">仅策略挂单</button>
               </div>
-              <div id="snapshotList" class="snap-list" aria-label="已保存快照列表">
-                <span class="muted">展开后读取本地 SQLite 快照列表…</span>
+              <div class="button-row">
+                <button type="button" class="btn-ghost btn-xs" onclick="cancelAllOpenOrders()">一键全撤当前账户挂单</button>
               </div>
             </div>
-          </details>
-          <details id="botConfig" class="bot-settings">
-            <summary>机器人参数</summary>
-            <form id="botSettingsForm">
-              <fieldset id="botSettingsFields" class="bot-settings-fields" disabled aria-label="当前盘口机器人参数">
-                <div class="bot-quote-fields">
-                  <label class="field"><span class="field-label">报价档数（每边）</span>
-                    <input id="botQuoteLevels" class="input" type="number" min="1" max="10" step="1" required>
-                  </label>
-                  <label class="field"><span class="field-label">每档挂单量（股）</span>
-                    <input id="botQuoteQty" class="input" type="number" min="1" max="100000" step="1" required>
-                  </label>
+            <div class="table-wrap" style="max-height:250px;" tabindex="0" role="region" aria-label="当前挂单详情">
+              <table>
+                <thead><tr>
+                  <th>委托编号</th><th>标的</th><th>委托来源</th><th>类型</th><th>方向</th>
+                  <th class="num-right">委托价(元)</th><th class="num-right">已成 / 委托量</th>
+                  <th class="num-right">未成交量</th><th class="num-right">冻结资金(元)</th><th class="num-right">操作</th>
+                </tr></thead>
+                <tbody id="openOrdersBody"><tr><td colspan="10" class="empty">正在加载当前委托…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tab 2: Order & Fill Blotter (历史委托与成交) -->
+          <div id="accountHistPane" hidden>
+            <div class="blotter-toolbar">
+              <div class="speed-pills" role="group" aria-label="流水视图">
+                <button type="button" id="histSubFillsBtn" class="speed-pill" aria-pressed="true" onclick="switchHistSubView('fills')">成交明细记录</button>
+                <button type="button" id="histSubOrdersBtn" class="speed-pill" aria-pressed="false" onclick="switchHistSubView('orders')">历史委托状态记录</button>
+              </div>
+              <span class="muted">涵盖主账户 (#1) 手动成交与策略自动执行流水</span>
+            </div>
+            <div id="histFillsWrap" class="table-wrap" style="max-height:250px;" tabindex="0">
+              <table>
+                <thead><tr>
+                  <th>时间</th><th>标的</th><th>归属来源</th><th>方向 / 角色</th>
+                  <th class="num-right">成交价(元)</th><th class="num-right">数量(股)</th>
+                  <th class="num-right">成交金额(元)</th><th class="num-right">手续费(元)</th><th class="num-right">实现盈亏(元)</th>
+                </tr></thead>
+                <tbody id="recentFillsBody"><tr><td colspan="9" class="empty">暂无账户成交记录</td></tr></tbody>
+              </table>
+            </div>
+            <div id="histOrdersWrap" class="table-wrap" style="max-height:250px;" hidden tabindex="0">
+              <table>
+                <thead><tr>
+                  <th>时间 / 编号</th><th>标的</th><th>来源</th><th>类型</th><th>方向</th>
+                  <th class="num-right">委托价</th><th class="num-right">已成 / 委托股数</th><th>状态</th>
+                </tr></thead>
+                <tbody id="recentOrdersBody"><tr><td colspan="8" class="empty">暂无历史委托记录</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tab 3: Assets & Positions (资产与持仓) -->
+          <div id="accountPosPane" hidden>
+            <dl class="asset-kpi-row">
+              <div class="asset-kpi-cell"><dt>账户总权益 (CNY)</dt><dd id="assetKpiEq">–</dd></div>
+              <div class="asset-kpi-cell"><dt>可用现金 (CNY)</dt><dd id="assetKpiAvail">–</dd></div>
+              <div class="asset-kpi-cell"><dt>挂单预冻结现金 (CNY)</dt><dd id="assetKpiFrozen">–</dd></div>
+              <div class="asset-kpi-cell"><dt>证券持仓总市值 (CNY)</dt><dd id="assetKpiMkt">–</dd></div>
+              <div class="asset-kpi-cell"><dt>持仓浮动总盈亏 (CNY)</dt><dd id="assetKpiPnl">–</dd></div>
+            </dl>
+            <div class="table-wrap" style="max-height:230px;" tabindex="0" role="region" aria-label="持仓详情">
+              <table>
+                <thead><tr>
+                  <th>标的</th><th class="num-right">总持仓(股)</th><th class="num-right">可用 / 冻结</th>
+                  <th class="num-right">成本均价(元)</th><th class="num-right">最新现价(元)</th>
+                  <th class="num-right">持仓市值(元)</th><th class="num-right">浮动盈亏(元 / %)</th><th class="num-right">快捷操作</th>
+                </tr></thead>
+                <tbody id="posTableBody"><tr><td colspan="8" class="empty">正在加载资产持仓…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tab 4: Live Strategy Trading & Real-Time Market Watch (策略交易与实时盯盘) -->
+          <div id="accountStratPane" hidden>
+            <div class="blotter-toolbar">
+              <span id="liveStratSummaryText" class="muted">正在同步实盘策略运行状态与指标信号…</span>
+              <div class="button-row">
+                <button type="button" class="btn-primary btn-xs" style="padding:4px 10px;" onclick="openBotCreatorQuick()">+ 新建实盘策略</button>
+                <button type="button" class="btn-ghost btn-xs" onclick="refreshLiveStrategies()">立即刷新盯盘</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:260px;" tabindex="0" role="region" aria-label="实盘策略实时盯盘列表">
+              <table>
+                <thead><tr>
+                  <th>状态</th><th>策略名称 / 账户</th><th>盯盘标的</th><th>实时指标信号与最新动作</th>
+                  <th class="num-right">策略净持仓 / 均价</th><th class="num-right">挂单 / 成交笔数</th>
+                  <th class="num-right">累计总收益(元)</th><th>净值走势</th><th class="num-right">实时干预操作</th>
+                </tr></thead>
+                <tbody id="liveStrategiesBody"><tr><td colspan="9" class="empty">正在加载运行中的策略…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Tab 5: Market Shock, Bot Settings & Snapshot Persistence (盘口冲击与快照设置) -->
+          <div id="accountSimPane" hidden>
+            <div class="sim-dock-grid">
+              <div class="panel" style="padding:10px 12px;">
+                <div style="font-weight:620; margin-bottom:8px;">极端行情冲击与双录核验</div>
+                <div class="sim-controls" style="padding:0; margin-bottom:8px;">
+                  <button type="button" id="buyShockBtn" class="btn-ghost" onclick="triggerShock('BUY')">买方五档扫盘冲击</button>
+                  <button type="button" id="sellShockBtn" class="btn-ghost" onclick="triggerShock('SELL')">卖方五档砸盘冲击</button>
+                  <button type="button" class="btn-ghost" onclick="runAudit()">独立核验双录账本</button>
+                  <button type="button" class="btn-ghost" onclick="openAuditDrawer()">打开风控审计抽屉</button>
                 </div>
-                <label class="bot-fixed"><input id="botFixedQuote" type="checkbox">固定每档数量</label>
-                <label class="field"><span class="field-label">扫盘强度（股/笔）</span>
-                  <input id="botShockQty" class="input" type="number" min="0" max="100000" step="1" required>
-                </label>
-                <p id="botSettingsHint" class="muted">手动扫盘每轮八笔，0 为关闭。</p>
-                <button type="submit" class="btn-ghost">应用到当前盘口</button>
-              </fieldset>
-              <p id="botSettingsStatus" class="ticket-status" role="status"></p>
-            </form>
-          </details>
+                <p id="auditSummaryText" class="audit-summary muted" style="padding:0;"></p>
+              </div>
+
+              <div class="panel" style="padding:10px 12px;">
+                <div style="font-weight:620; margin-bottom:6px;">对手盘做市机器人参数</div>
+                <details id="botConfig" open>
+                  <summary hidden>机器人参数</summary>
+                  <form id="botSettingsForm">
+                    <fieldset id="botSettingsFields" class="bot-settings-fields" disabled aria-label="当前盘口机器人参数">
+                      <div class="bot-quote-fields">
+                        <label class="field"><span class="field-label">报价档数(每边)</span>
+                          <input id="botQuoteLevels" class="input" type="number" min="1" max="10" step="1" required>
+                        </label>
+                        <label class="field"><span class="field-label">每档挂单量(股)</span>
+                          <input id="botQuoteQty" class="input" type="number" min="1" max="100000" step="1" required>
+                        </label>
+                      </div>
+                      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                        <label class="bot-fixed"><input id="botFixedQuote" type="checkbox">固定每档股数</label>
+                        <label class="field" style="max-width:140px;"><span class="field-label">扫盘强度(股/笔)</span>
+                          <input id="botShockQty" class="input" type="number" min="0" max="100000" step="1" required>
+                        </label>
+                      </div>
+                      <p id="botSettingsHint" class="muted" style="font-size:11px;">手动扫盘每轮八笔，0 为关闭。</p>
+                      <button type="submit" class="btn-ghost btn-xs">应用到当前盘口</button>
+                    </fieldset>
+                    <p id="botSettingsStatus" class="ticket-status" role="status"></p>
+                  </form>
+                </details>
+              </div>
+
+              <div class="panel" style="padding:10px 12px;">
+                <div style="font-weight:620; margin-bottom:6px;">盘口与账户快照持久化 (Save / Load)</div>
+                <details id="snapshotConfig" open>
+                  <summary hidden>快照管理</summary>
+                  <div>
+                    <div class="snap-save-row">
+                      <input id="snapLabelInput" class="input" type="text" maxlength="48" placeholder="快照名称" value="盘口状态快照">
+                      <button type="button" id="saveSnapBtn" class="btn-ghost btn-xs" onclick="saveCurrentSnapshot()">保存快照</button>
+                    </div>
+                    <div id="snapshotList" class="snap-list" aria-label="已保存快照列表">
+                      <span class="muted">正在读取本地 SQLite 快照列表…</span>
+                    </div>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </div>
         </section>
       </div>
     </section>
@@ -1142,16 +1506,22 @@
     // Application State
     let currentSymbol = "000001.SZ";
     let currentInterval = "1s";
+    let replayChartInterval = null;
     let orderSide = "BUY";
     let symbolsMeta = [];
     let latestSnapshot = null;
     let accountData = null;
     let klineBars = [];
-    let hoverKlineIdx = -1;
     let btReport = null;
     let selectedBtIdx = 0;
     let ws = null;
     let cmdFocusIdx = 0;
+    let curBlotterTab = "ord";
+    let openOrdFilter = "ALL";
+    let histSubView = "fills";
+    let liveStratData = null;
+    let liveKlineMarks = [];
+    const chartIndicators = { ma: true, ema: true, sr: true, marks: true };
 
     const COMMAND_ITEMS = [
       { label: "切换标的 · 000001.SZ 平安银行", hint: "股票", run: () => { switchView('live'); selectSymbol('000001.SZ'); } },
@@ -1159,6 +1529,10 @@
       { label: "切换标的 · 600519.SH 贵州茅台", hint: "股票", run: () => { switchView('live'); selectSymbol('600519.SH'); } },
       { label: "切换标的 · 510300.SH 沪深300ETF", hint: "ETF", run: () => { switchView('live'); selectSymbol('510300.SH'); } },
       { label: "打开工作区 · 盘口交易终端", hint: "视图", run: () => switchView('live') },
+      { label: "切换面板 · 新建实盘量化交易策略 (Bot)", hint: "策略交易", run: () => { switchView('live'); openBotCreatorQuick(); } },
+      { label: "切换底部栏 · 策略交易与实时盯盘", hint: "实时盯盘", run: () => { switchView('live'); switchAccountTab('strat'); } },
+      { label: "切换底部栏 · 当前委托挂单管理", hint: "委托", run: () => { switchView('live'); switchAccountTab('ord'); } },
+      { label: "切换底部栏 · 账户资产与持仓浮盈", hint: "资产", run: () => { switchView('live'); switchAccountTab('pos'); } },
       { label: "打开工作区 · 策略回测与寻优", hint: "视图", run: () => switchView('backtest') },
       { label: "打开工作区 · 组合轮动与复权双轨回测", hint: "多标的组合", run: () => { switchView('backtest'); switchBacktestMode('portfolio'); } },
       { label: "打开工作区 · 通用 L2 参数网格与二维热力图", hint: "参数寻优", run: () => { switchView('backtest'); switchBacktestMode('synthetic'); } },
@@ -1178,7 +1552,6 @@
     const number = new Intl.NumberFormat("zh-CN");
     const money = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const clock = new Intl.DateTimeFormat("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
-    const minuteClock = new Intl.DateTimeFormat("zh-CN", { hour12: false, hour: "2-digit", minute: "2-digit" });
     const digitsFor = spec => spec?.tick_step < 0.01 ? 3 : 2;
     const polarity = value => value > 0 ? "px-up" : value < 0 ? "px-down" : "";
     let cmdReturnFocus = null;
@@ -1206,6 +1579,14 @@
     });
     const dayFormat = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit" });
     const chinaMinute = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const chinaSecond = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+    const chinaDayMinute = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+    });
+    const klineTimestamp = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
+    });
     const escapeHtml = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
     async function request(url, payload) {
@@ -1276,11 +1657,72 @@
     }
 
     function switchAccountTab(tab) {
-      const positions = tab === "pos";
-      setSelection("subTabPos", positions);
-      setSelection("subTabOrd", !positions);
-      el("accountPosPane").hidden = !positions;
-      el("accountOrdPane").hidden = positions;
+      curBlotterTab = tab;
+      const tabs = ["ord", "hist", "pos", "strat", "sim"];
+      const paneMap = {
+        ord: "accountOrdPane",
+        hist: "accountHistPane",
+        pos: "accountPosPane",
+        strat: "accountStratPane",
+        sim: "accountSimPane"
+      };
+      const btnMap = {
+        ord: "subTabOrd",
+        hist: "subTabHist",
+        pos: "subTabPos",
+        strat: "subTabStrat",
+        sim: "subTabSim"
+      };
+      for (const t of tabs) {
+        setSelection(btnMap[t], t === tab);
+        el(paneMap[t]).hidden = (t !== tab);
+      }
+      if (tab === "strat") refreshLiveStrategies();
+      else if (tab === "sim") refreshSnapshotsList();
+    }
+
+    function switchBookPane(pane) {
+      const isDepth = pane === "depth";
+      setSelection("depthViewBtn", isDepth);
+      setSelection("tapeViewBtn", !isDepth);
+      el("bookDepthPane").hidden = !isDepth;
+      el("bookDepthPane").style.display = isDepth ? "flex" : "none";
+      el("bookTapePane").hidden = isDepth;
+    }
+
+    function switchTicketMode(mode) {
+      const isManual = mode === "manual";
+      setSelection("ticketModeManualBtn", isManual);
+      setSelection("ticketModeBotBtn", !isManual);
+      el("orderForm").hidden = !isManual;
+      el("liveBotForm").hidden = isManual;
+      if (!isManual) {
+        syncLiveBotSymbolOptions();
+        renderLiveBotParamInputs();
+      }
+    }
+
+    function toggleChartIndicator(key) {
+      chartIndicators[key] = !chartIndicators[key];
+      const idMap = { ma: "indMaBtn", ema: "indEmaBtn", sr: "indSrBtn", marks: "indMarksBtn" };
+      el(idMap[key]).setAttribute("aria-pressed", String(chartIndicators[key]));
+      drawKlines();
+    }
+
+    function setOpenOrderFilter(flt) {
+      openOrdFilter = flt;
+      document.querySelectorAll("[data-ord-filter]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(btn.dataset.ordFilter === flt));
+      });
+      renderAccountBlotterViews();
+    }
+
+    function switchHistSubView(sub) {
+      histSubView = sub;
+      el("histSubFillsBtn").setAttribute("aria-pressed", String(sub === "fills"));
+      el("histSubOrdersBtn").setAttribute("aria-pressed", String(sub === "orders"));
+      el("histFillsWrap").hidden = (sub !== "fills");
+      el("histOrdersWrap").hidden = (sub !== "orders");
     }
 
     function openCmdPalette() {
@@ -1355,7 +1797,10 @@
         if (data.market_id < marketId) return true;
         const changed = marketId !== data.market_id;
         marketId = data.market_id;
-        if (changed) replay = null;
+        if (changed) {
+          replay = null;
+          replayChartInterval = null;
+        }
         symbolsMeta = data.symbols;
         updateMarketStatus(data);
         if (changed) {
@@ -1446,7 +1891,10 @@
           logStatus("盘口加载失败，等待行情连接恢复。", true);
         }
       }
-      if (version === symbolRequest) await refreshKlines();
+      if (version === symbolRequest) {
+        syncLiveBotSymbolOptions();
+        await Promise.all([refreshKlines(), refreshLiveStrategies()]);
+      }
     }
 
     function subscribeMarket() {
@@ -1459,18 +1907,15 @@
       if (!snapshot || snapshot.symbol !== currentSymbol || snapshot.frame_seq < (latestSnapshot?.frame_seq ?? 0)) return;
       latestSnapshot = snapshot;
       renderOrderBook(snapshot);
-      if (replay && snapshot.historical_bar && !klineLoading) {
-        upsertKlineBar(snapshot.historical_bar);
-        drawKlines();
-      }
+      if (!klineLoading) syncSnapshotKline();
       updateOrderPreview();
     }
 
     async function setKlineInterval(interval) {
-      if (interval === currentInterval) return;
-      currentInterval = interval;
-      setSelection("int1sBtn", interval === "1s");
-      setSelection("int1mBtn", interval === "1m");
+      if (interval === activeKlineInterval()) return;
+      if (replay) replayChartInterval = interval;
+      else currentInterval = interval;
+      updateKlinePeriods();
       resetKlines();
       await refreshKlines();
     }
@@ -1502,10 +1947,12 @@
             updateMarketStatus({ replay: { ...msg.replay_state, running: replay.running && !msg.replay_state.finished } });
           }
         } else if (msg.type === "TRADE" && !replay) {
-          const bar = currentInterval === "1s" ? msg.bar_1s : msg.bar_1m;
-          if (bar && !klineLoading) {
-            upsertKlineBar(bar);
-            drawKlines();
+          if (klineLoading) return;
+          if (klineFallback) {
+            updateFallbackKline(msg.bar_1m);
+          } else {
+            const bar = msg[`bar_${currentInterval}`];
+            if (bar) upsertKlineBar(bar);
           }
         } else if (msg.type === "RESYNC_RESPONSE") {
           logStatus(msg.snapshot ? `补帧校验完成，收到快照 #${msg.latest_seq}。`
@@ -1574,15 +2021,28 @@
       el("quoteChange").textContent = change === null ? "" : `${change > 0 ? "+" : ""}${change.toFixed(2)}% ${replay ? "较回放起点" : "较参考价"}`;
       el("quoteChange").className = polarity(change) || "muted";
       const volume = replay ? snapshot?.historical_bar?.volume : snapshot?.cum_volume;
-      el("quoteVolume").textContent = volume != null ? `${replay ? "该 K 线成交量" : "成交量"} ${number.format(volume)} 股` : "成交量 –";
-      el("midSpread").textContent = `${replay ? "模拟价差" : "价差"} ${snapshot?.spread?.toFixed(digits) ?? "–"}` +
-        (snapshot ? ` · 成交额 ${snapshot.cum_turnover < 10000 ? money.format(snapshot.cum_turnover) + " 元" : (snapshot.cum_turnover / 10000).toFixed(1) + " 万"}` : "");
+      el("quoteVolume").textContent = volume != null ? `${number.format(volume)} 股` : "–";
+      el("statTurnover").textContent = snapshot
+        ? (snapshot.cum_turnover < 10000 ? `${money.format(snapshot.cum_turnover)} 元` : `${(snapshot.cum_turnover / 10000).toFixed(2)} 万`)
+        : "–";
+      el("midSpread").textContent = `${replay ? "模拟价差" : "价差"} ${snapshot?.spread?.toFixed(digits) ?? "–"}`;
+      el("midLastPx").className = `ob-mid-px ${polarity(change)}`;
       if (spec && last != null) updateTickerQuote(spec, last);
 
+      // Update Real-Exchange Top-10 Bid vs Ask Pressure Ratio Bar ([B] xx% / yy% [S])
+      const sumBid = bids.reduce((acc, r) => acc + (r.qty || 0), 0);
+      const sumAsk = asks.reduce((acc, r) => acc + (r.qty || 0), 0);
+      const totBook = sumBid + sumAsk;
+      const bidPct = totBook > 0 ? Math.round((sumBid / totBook) * 100) : 50;
+      const askPct = 100 - bidPct;
+      el("obBidPct").textContent = `${bidPct}%`;
+      el("obAskPct").textContent = `${askPct}%`;
+      el("obBidRatioBar").style.width = `${bidPct}%`;
+
       const trades = snapshot?.recent_trades ?? [];
-      el("tapeBody").innerHTML = trades.slice(0, 18).map(trade => `
+      el("tapeBody").innerHTML = trades.slice(0, 28).map(trade => `
         <tr><td class="muted">#${trade.frame_seq}</td>
-          <td class="${trade.taker_side === 'BUY' ? 'px-up' : 'px-down'}">${trade.taker_side === 'BUY' ? '主买' : '主卖'}</td>
+          <td class="${trade.taker_side === 'BUY' ? 'px-up' : 'px-down'}">${trade.taker_side === 'BUY' ? '买入' : '卖出'}</td>
           <td class="num-right">${trade.price.toFixed(digits)}</td><td class="num-right">${number.format(trade.qty)}</td>
         </tr>`).join("") || `<tr><td colspan="4" class="empty">${snapshot ? "暂无成交" : message}</td></tr>`;
     }
@@ -1616,40 +2076,160 @@
     }
 
     // Interactive K-Line Canvas with Mouse Crosshair & OHLCV Inspector
+    const KLINE_SECONDS = { "1s": 1, "1m": 60, "5m": 300, "15m": 900, "30m": 1800, "1h": 3600, "1d": 86400 };
+    const KLINE_HISTORY_LIMIT = 600;
+    const DEFAULT_KLINE_WINDOW = 96;
+    const klinePadding = { left: 10, right: 64, top: 16, bottom: 20 };
+    const klineIntervals = [...el("liveChartIntervals").querySelectorAll("[data-interval]")];
+    let klineWindow = DEFAULT_KLINE_WINDOW;
+    let klineEnd = null;
+    let klinePointer = null;
+    let klineLayout = null;
+    let klineDrawPending = false;
+    let klineFallback = null;
+
+    function replayBaseInterval() {
+      return replay?.period === "60m" ? "1h" : replay?.period;
+    }
+
+    function activeKlineInterval() {
+      return replay ? replayChartInterval ?? replayBaseInterval() : currentInterval;
+    }
+
+    function updateKlinePeriods() {
+      const base = replay ? KLINE_SECONDS[replayBaseInterval()] : 0;
+      for (const button of klineIntervals) {
+        const period = button.dataset.interval;
+        button.hidden = KLINE_SECONDS[period] < base;
+        const active = period === activeKlineInterval();
+        button.classList.toggle("active", active);
+        button.setAttribute("aria-pressed", String(active));
+      }
+    }
+
+    function resetKlineViewport() {
+      klineWindow = DEFAULT_KLINE_WINDOW;
+      klineEnd = null;
+      klinePointer = null;
+      el("klineCursor").hidden = true;
+    }
+
     function resetKlines() {
+      klineRequest++;
       klineBars = [];
-      hoverKlineIdx = -1;
+      klineLayout = null;
+      klineFallback = null;
+      el("klineSource").hidden = true;
+      resetKlineViewport();
       klineLoading = true;
       klineMessage = "正在加载 K 线…";
-      updateOhlcBar(null);
       drawKlines();
     }
 
     async function refreshKlines() {
       const version = ++klineRequest;
       const symbol = currentSymbol;
-      const interval = currentInterval;
+      const interval = activeKlineInterval();
+      const market = marketId;
+      const snapshotBefore = latestSnapshot;
+      const isCurrent = () => version === klineRequest && market === marketId && symbol === currentSymbol && interval === activeKlineInterval();
       try {
-        const data = await request(`/api/klines/${symbol}?interval=${interval}&limit=96`);
-        if (version !== klineRequest || symbol !== currentSymbol || interval !== currentInterval) return;
-        klineBars = data.bars;
+        const data = await request(`/api/klines/${symbol}?interval=${interval}&limit=${KLINE_HISTORY_LIMIT}`);
+        if (!isCurrent()) return;
+        const base = replay ? replayBaseInterval() : "1m";
+        let bars = data.bars;
+        let fallback = null;
+        if (data.interval_seconds !== KLINE_SECONDS[interval] && KLINE_SECONDS[interval] > KLINE_SECONDS[base]) {
+          // Legacy live endpoints return one-second bars for unknown periods, even when the response echoes the requested period.
+          const source = replay ? data : await request(`/api/klines/${symbol}?interval=1m&limit=${KLINE_HISTORY_LIMIT}`);
+          if (!isCurrent()) return;
+          fallback = { interval, latest: null, completed: null };
+          bars = [];
+          for (const sourceBar of source.bars) {
+            const candle = foldFallbackSourceBar(fallback, sourceBar);
+            if (!candle) continue;
+            if (bars.at(-1)?.time === candle.time) bars[bars.length - 1] = candle;
+            else bars.push(candle);
+          }
+          el("klineSource").textContent = replay ? `由回放${replayLabels[replay.period]}线聚合` : "由近期 1 分钟成交聚合";
+        }
+        klineFallback = fallback;
+        el("klineSource").hidden = !fallback;
+        if (klineEnd !== null) {
+          const rightmostTime = klineBars[klineEnd - 1]?.time;
+          const nextEnd = bars.findIndex(bar => bar.time > rightmostTime);
+          klineEnd = nextEnd >= klineWindow ? nextEnd : null;
+        }
+        klineBars = bars;
         klineMessage = "暂无成交生成 K 线";
       } catch {
-        if (version !== klineRequest || symbol !== currentSymbol || interval !== currentInterval) return;
+        if (!isCurrent()) return;
         klineMessage = "K 线加载失败";
       }
       klineLoading = false;
-      updateOhlcBar(klineBars[hoverKlineIdx] ?? klineBars.at(-1));
+      if (!klineBars.length || latestSnapshot !== snapshotBefore) syncSnapshotKline();
       drawKlines();
     }
 
-    function upsertKlineBar(bar) {
-      if (klineBars.at(-1)?.time === bar.time) klineBars[klineBars.length - 1] = bar;
-      else if (!klineBars.length || bar.time > klineBars.at(-1).time) {
-        klineBars.push(bar);
-        if (klineBars.length > 96) klineBars.shift();
+    function syncSnapshotKline() {
+      if (klineFallback) {
+        updateFallbackKline(replay ? latestSnapshot?.historical_bar : latestSnapshot?.recent_trades?.[0]?.bar_1m);
+        return;
       }
-      updateOhlcBar(klineBars[hoverKlineIdx] ?? klineBars.at(-1));
+      const interval = activeKlineInterval();
+      const bar = replay && interval === replayBaseInterval()
+        ? latestSnapshot?.historical_bar : latestSnapshot?.chart_bars?.[interval];
+      if (bar) upsertKlineBar(bar);
+    }
+
+    function combineKlineSourceBars(time, earlier, latest) {
+      return {
+        time,
+        open: earlier?.open ?? latest.open,
+        high: Math.max(earlier?.high ?? latest.high, latest.high),
+        low: Math.min(earlier?.low ?? latest.low, latest.low),
+        close: latest.close,
+        volume: (earlier?.volume ?? 0) + latest.volume
+      };
+    }
+
+    function foldFallbackSourceBar(fallback, bar) {
+      const last = fallback.latest;
+      if (last && (bar.time < last.time || (bar.time === last.time && bar.volume < last.volume))) return null;
+      const bucket = klineMarkTime(bar.time, fallback.interval);
+      if (last && bar.time > last.time) {
+        // Only commit a source bar once, after the first update for the next source timestamp.
+        fallback.completed = klineMarkTime(last.time, fallback.interval) === bucket
+          ? combineKlineSourceBars(bucket, fallback.completed, last)
+          : null;
+      }
+      fallback.latest = bar;
+      return combineKlineSourceBars(bucket, fallback.completed, bar);
+    }
+
+    function updateFallbackKline(bar) {
+      if (!bar) return;
+      const candle = foldFallbackSourceBar(klineFallback, bar);
+      if (candle) upsertKlineBar(candle);
+    }
+
+    function upsertKlineBar(bar) {
+      const last = klineBars.at(-1);
+      if (last?.time === bar.time) {
+        if (last.volume > bar.volume) return;
+        if (last.volume === bar.volume && last.close === bar.close &&
+            last.open === bar.open && last.high === bar.high && last.low === bar.low) return;
+        klineBars[klineBars.length - 1] = bar;
+      } else if (!last || bar.time > last.time) {
+        klineBars.push(bar);
+        if (klineBars.length > KLINE_HISTORY_LIMIT) {
+          klineBars.shift();
+          if (klineEnd !== null) klineEnd = Math.max(klineWindow, klineEnd - 1);
+        }
+      } else {
+        return;
+      }
+      drawKlines();
     }
 
     function updateOhlcBar(bar) {
@@ -1659,48 +2239,123 @@
       }
       el("insC").className = bar ? polarity(bar.close - bar.open) : "";
       el("insV").textContent = bar ? `${number.format(bar.volume)} 股` : "–";
-      el("insTime").textContent = bar ? (replay ? replayClock : clock).format(bar.time * 1000) : "";
+      el("insTime").textContent = bar ? klineTimestamp.format(bar.time * 1000) : "";
     }
 
-    const klinePadding = { left: 12, right: 54 };
+    function calcSmaSeries(closes, period) {
+      const out = new Array(closes.length).fill(null);
+      let sum = 0;
+      for (let i = 0; i < closes.length; i++) {
+        sum += closes[i];
+        if (i >= period) sum -= closes[i - period];
+        if (i >= period - 1) out[i] = sum / period;
+      }
+      return out;
+    }
+
+    function calcEmaSeries(closes, period) {
+      const out = new Array(closes.length).fill(null);
+      if (!closes.length) return out;
+      const k = 2 / (period + 1);
+      let ema = closes[0];
+      out[0] = ema;
+      for (let i = 1; i < closes.length; i++) {
+        ema = closes[i] * k + ema * (1 - k);
+        out[i] = ema;
+      }
+      return out;
+    }
 
     function drawKlines() {
+      if (klineDrawPending) return;
+      klineDrawPending = true;
+      requestAnimationFrame(() => {
+        klineDrawPending = false;
+        renderKlines();
+      });
+    }
+
+    function renderKlines() {
       const canvas = document.getElementById("klineCanvas");
       const rect = canvas.getBoundingClientRect();
       if (rect.width < 20) return;
       const dpr = window.devicePixelRatio || 1;
       const H = rect.height, W = rect.width;
-      canvas.width = W * dpr;
-      canvas.height = H * dpr;
+      if (canvas.width !== Math.round(W * dpr)) canvas.width = Math.round(W * dpr);
+      if (canvas.height !== Math.round(H * dpr)) canvas.height = Math.round(H * dpr);
       const ctx = canvas.getContext("2d");
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, W, H);
 
       const fontStack = getComputedStyle(document.body).fontFamily;
       ctx.font = `11px ${fontStack}`;
 
+      klineLayout = null;
+      el("klineStage").toggleAttribute("data-ready", Boolean(klineBars.length));
+      el("resetKlineZoom").disabled = !klineBars.length || (klineEnd === null && klineWindow === DEFAULT_KLINE_WINDOW);
       if (!klineBars.length) {
         ctx.fillStyle = "#a2a2ab";
         ctx.textAlign = "center";
         ctx.fillText(klineMessage, W / 2, H / 2);
+        el("statHighLow").textContent = "– / –";
+        el("klineResistance").textContent = el("klineSupport").textContent = "–";
+        renderKlineCursor();
         return;
       }
 
       const cur = getCurSpec();
       const dec = digitsFor(cur);
-      const { left: padL, right: padR } = klinePadding;
-      const padT = 10, priceH = H - 68, volTop = H - 47, volH = 27;
-      let minP = Math.min(...klineBars.map(b => b.low));
-      let maxP = Math.max(...klineBars.map(b => b.high));
-      const padRange = Math.max((cur?.tick_step ?? 0.01) * 2, (maxP - minP) * 0.08);
+      const { left: padL, right: padR, top: padT, bottom: padB } = klinePadding;
+      const priceH = H - 78, volTop = H - 52, volH = 32;
+      const end = klineEnd ?? klineBars.length;
+      const start = Math.max(0, end - klineWindow);
+      const bars = klineBars.slice(start, end);
+      const slotCount = Math.max(bars.length, Math.min(18, klineWindow));
+      const stepX = (W - padL - padR) / slotCount;
+      const barW = Math.max(1, Math.min(28, stepX * 0.68));
+      const xOf = i => padL + (i + 0.5) * stepX;
+
+      const closes = klineBars.map(b => b.close);
+      const ma5 = calcSmaSeries(closes, 5);
+      const ma10 = calcSmaSeries(closes, 10);
+      const ma20 = calcSmaSeries(closes, 20);
+      const ema5 = calcEmaSeries(closes, 5);
+      const ema10 = calcEmaSeries(closes, 10);
+      const ema20 = calcEmaSeries(closes, 20);
+
+      let rawHigh = -Infinity, rawLow = Infinity, hiIdx = 0, loIdx = 0;
+      bars.forEach((b, i) => {
+        if (b.high >= rawHigh) { rawHigh = b.high; hiIdx = i; }
+        if (b.low <= rawLow) { rawLow = b.low; loIdx = i; }
+      });
+      el("statHighLow").textContent = `${rawHigh.toFixed(dec)} / ${rawLow.toFixed(dec)}`;
+      el("klineResistance").textContent = rawHigh.toFixed(dec);
+      el("klineSupport").textContent = rawLow.toFixed(dec);
+
+      let minP = rawLow, maxP = rawHigh;
+      // Include active cost line inside visible Y range if reasonably close
+      const activePosInfo = getActiveChartPositionOverlay();
+      if (chartIndicators.marks && activePosInfo && activePosInfo.costPrice > 0) {
+        if (Math.abs(activePosInfo.costPrice - closes.at(-1)) / Math.max(0.01, closes.at(-1)) < 0.08) {
+          minP = Math.min(minP, activePosInfo.costPrice);
+          maxP = Math.max(maxP, activePosInfo.costPrice);
+        }
+      }
+
+      const padRange = Math.max((cur?.tick_step ?? 0.01) * 2.5, (maxP - minP) * 0.12);
       minP -= padRange;
       maxP += padRange;
-      const maxV = Math.max(1, ...klineBars.map(b => b.volume));
+      const maxV = Math.max(1, ...bars.map(b => b.volume));
+      const yOf = px => padT + ((maxP - px) / (maxP - minP)) * priceH;
+      const priceAt = y => maxP - (y - padT) / priceH * (maxP - minP);
+      const indicators = { ma5, ma10, ma20, ema5, ema10, ema20 };
+      klineLayout = { W, H, padL, padR, padT, padB, priceH, start, end, slotCount, stepX, barW, xOf, yOf, priceAt, dec, indicators };
 
-      // Subtle 5% white horizontal hairlines
-      ctx.strokeStyle = "rgba(255,255,255,0.05)";
+      // Subtle 5% white horizontal & vertical grid hairlines
+      ctx.strokeStyle = "rgba(255,255,255,0.045)";
       ctx.lineWidth = 1;
       ctx.fillStyle = "#a2a2ab";
+      ctx.textAlign = "left";
       for (let g = 0; g <= 4; g++) {
         const y = Math.round(padT + (priceH * g) / 4) + 0.5;
         const pVal = maxP - ((maxP - minP) * g) / 4;
@@ -1708,22 +2363,29 @@
         ctx.fillText(pVal.toFixed(dec), W - padR + 6, y + 3.5);
       }
 
-      const count = Math.max(16, klineBars.length);
-      const stepX = (W - padL - padR) / count;
-      const barW = Math.max(1, Math.min(12, stepX * 0.66));
+      // Resistance & Support Dashed Lines (OKX Pro Style)
+      if (chartIndicators.sr) {
+        const yRes = Math.round(yOf(rawHigh)) + 0.5;
+        const ySup = Math.round(yOf(rawLow)) + 0.5;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = "rgba(245, 130, 136, 0.42)";
+        ctx.beginPath(); ctx.moveTo(padL, yRes); ctx.lineTo(W - padR, yRes); ctx.stroke();
+        ctx.strokeStyle = "rgba(230, 186, 112, 0.42)";
+        ctx.beginPath(); ctx.moveTo(padL, ySup); ctx.lineTo(W - padR, ySup); ctx.stroke();
+        ctx.restore();
+      }
 
-      klineBars.forEach((b, i) => {
-        const cx = padL + i * stepX + stepX / 2;
-        const yO = padT + ((maxP - b.open) / (maxP - minP)) * priceH;
-        const yC = padT + ((maxP - b.close) / (maxP - minP)) * priceH;
-        const yH = padT + ((maxP - b.high) / (maxP - minP)) * priceH;
-        const yL = padT + ((maxP - b.low) / (maxP - minP)) * priceH;
+      // Candlesticks & Volume Bars
+      bars.forEach((b, i) => {
+        const cx = xOf(i);
+        const yO = yOf(b.open), yC = yOf(b.close), yH = yOf(b.high), yL = yOf(b.low);
         const isUp = b.close >= b.open;
         const col = b.close === b.open ? "#a2a2ab" : isUp ? "#f58288" : "#69c9a0";
 
         ctx.strokeStyle = col;
         ctx.fillStyle = col;
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.moveTo(cx, yH);
         ctx.lineTo(cx, yL);
@@ -1734,68 +2396,312 @@
         ctx.fillRect(cx - barW / 2, topY, barW, bodyH);
 
         const vH = (b.volume / maxV) * volH;
-        ctx.fillStyle = isUp ? "rgba(235,87,87,0.32)" : "rgba(39,174,96,0.32)";
+        ctx.fillStyle = isUp ? "rgba(245,130,136,0.32)" : "rgba(105,201,160,0.32)";
         ctx.fillRect(cx - barW / 2, volTop + volH - vH, barW, vH);
       });
 
-      ctx.fillStyle = "#a2a2ab";
-      ctx.textAlign = "center";
-      const labelCount = Math.min(klineBars.length, Math.max(2, Math.floor(klineBars.length * stepX / 83)));
-      const differentDates = replay && dayFormat.format(klineBars[0].time * 1000) !== dayFormat.format(klineBars.at(-1).time * 1000);
-      const formatTime = replay ? (replay.period === "1d" || differentDates ? dayFormat : chinaMinute) : currentInterval === "1s" ? clock : minuteClock;
-      for (let i = 0; i < labelCount; i++) {
-        const index = labelCount === 1 ? 0 : Math.round(i * (klineBars.length - 1) / (labelCount - 1));
-        const x = Math.max(28, Math.min(W - 28, padL + (index + 0.5) * stepX));
-        if (i === 0 || index * stepX > 42) ctx.fillText(formatTime.format(klineBars[index].time * 1000), x, H - 4);
+      // Overlay Moving Averages (MA5/10/20 & EMA5/10/20)
+      function plotOverlayCurve(arr, color, width = 1.25) {
+        ctx.beginPath();
+        let started = false;
+        for (let i = start; i < end; i++) {
+          if (arr[i] == null) continue;
+          const x = xOf(i - start);
+          const y = yOf(arr[i]);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+        if (started) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width;
+          ctx.stroke();
+        }
+      }
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(padL, padT, W - padL - padR, priceH);
+      ctx.clip();
+      if (chartIndicators.ma) {
+        plotOverlayCurve(ma5, "#f5b942", 1.3);
+        plotOverlayCurve(ma10, "#d977f5", 1.25);
+        plotOverlayCurve(ma20, "#38bdf8", 1.25);
+      }
+      if (chartIndicators.ema) {
+        plotOverlayCurve(ema5, "rgba(251,146,60,0.82)", 1.05);
+        plotOverlayCurve(ema10, "rgba(167,139,250,0.82)", 1.05);
+        plotOverlayCurve(ema20, "rgba(45,212,191,0.82)", 1.05);
+      }
+      ctx.restore();
+
+      // High / Low Callout Pins on Extreme Candles (matching reference screenshot!)
+      if (bars.length >= 2) {
+        ctx.fillStyle = "#f0eff2";
+        ctx.strokeStyle = "rgba(240,239,242,0.75)";
+        ctx.lineWidth = 1;
+        for (const [idx, val] of [[hiIdx, rawHigh], [loIdx, rawLow]]) {
+          const cx = xOf(idx);
+          const cy = yOf(val);
+          const goRight = cx < (W - padR) * 0.72;
+          const arm = goRight ? 14 : -14;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + arm, cy);
+          ctx.stroke();
+          ctx.textAlign = goRight ? "left" : "right";
+          ctx.fillText(val.toFixed(dec), cx + arm + (goRight ? 3 : -3), cy + 3.5);
+        }
       }
 
-      // Latest close dashed reference line
-      const lastB = klineBars[klineBars.length - 1];
-      const lastY = Math.round(padT + ((maxP - lastB.close) / (maxP - minP)) * priceH) + 0.5;
+      // Live Position / Strategy Cost Line + Floating PnL Badge ([浮盈 +X.XX | N股]) & B/S Markers
+      if (chartIndicators.marks) {
+        if (activePosInfo && activePosInfo.costPrice >= minP && activePosInfo.costPrice <= maxP) {
+          const cy = Math.round(yOf(activePosInfo.costPrice)) + 0.5;
+          const isGain = activePosInfo.pnlCny >= 0;
+          const themeCol = isGain ? "#d64556" : "#269b74"; // A-share: red gain, green loss
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = themeCol;
+          ctx.lineWidth = 1.15;
+          ctx.beginPath(); ctx.moveTo(padL, cy); ctx.lineTo(W - padR, cy); ctx.stroke();
+          ctx.restore();
+
+          // Left-anchored OKX-style dual badge: [收益 +120.00 | 300股 @ 11.50]
+          const pnlTxt = `${activePosInfo.prefix} ${activePosInfo.pnlCny >= 0 ? "+" : ""}${money.format(activePosInfo.pnlCny)}`;
+          const qtyTxt = `${number.format(activePosInfo.qty)}股`;
+          const w1 = ctx.measureText(pnlTxt).width + 12;
+          const w2 = ctx.measureText(qtyTxt).width + 12;
+          const bx = padL + 8, by = Math.max(padT + 2, Math.min(padT + priceH - 20, cy - 9));
+
+          ctx.fillStyle = themeCol;
+          ctx.fillRect(bx, by, w1, 18);
+          ctx.fillStyle = "#111114";
+          ctx.fillRect(bx + w1, by, w2, 18);
+          ctx.strokeStyle = themeCol;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx + 0.5, by + 0.5, w1 + w2 - 1, 17);
+
+          ctx.fillStyle = "#ffffff";
+          ctx.textAlign = "left";
+          ctx.fillText(pnlTxt, bx + 6, by + 12.5);
+          ctx.fillStyle = themeCol;
+          ctx.fillText(qtyTxt, bx + w1 + 6, by + 12.5);
+        }
+
+        // Plot B (Buy) / S (Sell) execution pins on matching K-line bars
+        if (liveKlineMarks && liveKlineMarks.length) {
+          const interval = activeKlineInterval();
+          const plottedPerBar = new Map();
+          for (const mk of liveKlineMarks) {
+            const bucket = klineMarkTime(mk.time, interval);
+            const bIdx = bars.findIndex(b => b.time === bucket);
+            if (bIdx < 0) continue;
+            const key = `${bIdx}:${mk.side}`;
+            if (plottedPerBar.has(key)) continue;
+            plottedPerBar.set(key, true);
+
+            const b = bars[bIdx];
+            const cx = xOf(bIdx);
+            const isBuy = mk.side === "BUY";
+            const py = isBuy ? Math.min(volTop - 10, yOf(b.low) + 12) : Math.max(padT + 10, yOf(b.high) - 12);
+            ctx.fillStyle = isBuy ? "#d64556" : "#269b74";
+            ctx.strokeStyle = "#0a0a0b";
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.arc(cx, py, 6.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#fff";
+            ctx.textAlign = "center";
+            ctx.font = `bold 9px ${fontStack}`;
+            ctx.fillText(isBuy ? "B" : "S", cx, py + 3);
+            ctx.font = `11px ${fontStack}`;
+          }
+        }
+      }
+
+      // X-axis Time Labels
+      ctx.fillStyle = "#a2a2ab";
+      ctx.textAlign = "center";
+      const differentDates = dayFormat.format(bars[0].time * 1000) !== dayFormat.format(bars.at(-1).time * 1000);
+      const interval = activeKlineInterval();
+      const formatTime = interval === "1d" ? dayFormat : differentDates ? chinaDayMinute : interval === "1s" ? chinaSecond : chinaMinute;
+      const labelCount = Math.min(bars.length, Math.max(2, Math.floor(bars.length * stepX / (differentDates ? 110 : 85))));
+      for (let i = 0; i < labelCount; i++) {
+        const index = labelCount === 1 ? 0 : Math.round(i * (bars.length - 1) / (labelCount - 1));
+        const label = formatTime.format(bars[index].time * 1000);
+        const halfLabel = ctx.measureText(label).width / 2 + 2;
+        const x = Math.max(padL + halfLabel, Math.min(W - padR - halfLabel, xOf(index)));
+        if (i === 0 || index * stepX > 42) ctx.fillText(label, x, H - 6);
+      }
+
+      // Latest close dashed reference line + Right Y-Axis Highlighted Price Tag Box
+      if (end === klineBars.length) drawKlineLastPrice(ctx, klineLayout, bars.at(-1));
+      renderKlineCursor();
+    }
+
+    function drawKlineLastPrice(ctx, layout, lastB) {
+      const { W, padL, padR, padT, priceH, yOf, dec } = layout;
+      const lastY = Math.round(yOf(lastB.close)) + 0.5;
+      const lastUp = lastB.close >= lastB.open;
       ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = "rgba(94, 106, 210, 0.45)";
+      ctx.setLineDash([2, 2]);
+      ctx.strokeStyle = lastUp ? "rgba(245, 130, 136, 0.55)" : "rgba(105, 201, 160, 0.55)";
       ctx.beginPath(); ctx.moveTo(padL, lastY); ctx.lineTo(W - padR, lastY); ctx.stroke();
       ctx.restore();
 
-      // Interactive Hover Crosshair
-      if (hoverKlineIdx >= 0 && hoverKlineIdx < klineBars.length) {
-        const hb = klineBars[hoverKlineIdx];
-        const hx = Math.round(padL + hoverKlineIdx * stepX + stepX / 2) + 0.5;
-        const hy = Math.round(padT + ((maxP - hb.close) / (maxP - minP)) * priceH) + 0.5;
-        ctx.save();
-        ctx.setLineDash([2, 2]);
-        ctx.strokeStyle = "rgba(255,255,255,0.25)";
-        ctx.beginPath();
-        ctx.moveTo(hx, padT); ctx.lineTo(hx, volTop + volH);
-        ctx.moveTo(padL, hy); ctx.lineTo(W - padR, hy);
-        ctx.stroke();
-        ctx.restore();
-      }
+      const tagY = Math.max(padT, Math.min(padT + priceH - 18, lastY - 9));
+      ctx.fillStyle = "#18181c";
+      ctx.fillRect(W - padR + 2, tagY, padR - 4, 18);
+      ctx.strokeStyle = lastUp ? "#f58288" : "#69c9a0";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(W - padR + 2.5, tagY + 0.5, padR - 5, 17);
+      ctx.fillStyle = "#f0eff2";
+      ctx.textAlign = "left";
+      ctx.fillText(lastB.close.toFixed(dec), W - padR + 6, tagY + 12.5);
     }
 
-    (function bindKlineHover() {
-      const c = document.getElementById("klineCanvas");
-      c.addEventListener("pointermove", (e) => {
-        if (!klineBars.length) return;
-        const rect = c.getBoundingClientRect();
-        const { left: padL, right: padR } = klinePadding;
-        const x = e.clientX - rect.left;
-        const count = Math.max(16, klineBars.length);
-        const stepX = (rect.width - padL - padR) / count;
-        const idx = Math.floor((x - padL) / stepX);
-        const next = idx >= 0 && idx < klineBars.length ? idx : -1;
-        if (next === hoverKlineIdx) return;
-        hoverKlineIdx = next;
-        updateOhlcBar(klineBars[next] ?? klineBars.at(-1));
-        drawKlines();
-      });
-      c.addEventListener("pointerleave", () => {
-        hoverKlineIdx = -1;
-        if (klineBars.length) updateOhlcBar(klineBars[klineBars.length - 1]);
-        drawKlines();
-      });
-    })();
+    function klineMarkTime(stamp, interval) {
+      const seconds = KLINE_SECONDS[interval];
+      const chinaOffset = 8 * 3600;
+      const localSec = (stamp + chinaOffset) % KLINE_SECONDS["1d"];
+      if (interval === "1d") return stamp - localSec + (replay ? 15 * 3600 : 0);
+      if (!replay) return Math.floor(stamp / seconds) * seconds;
+      if (interval === replayBaseInterval()) return stamp;
+      const offset = interval === "1h" && localSec <= 11.5 * 3600 ? 1800 : 0;
+      return Math.ceil((stamp - offset) / seconds) * seconds + offset;
+    }
+
+    function renderKlineCursor() {
+      const cursor = el("klineCursor");
+      const plot = klineLayout;
+      const pointer = klinePointer;
+      const hoveredSlot = plot && pointer ? Math.floor((pointer.x - plot.padL) / plot.stepX) : -1;
+      const inPlot = plot && pointer && hoveredSlot >= 0 && hoveredSlot < plot.end - plot.start &&
+        pointer.y >= plot.padT && pointer.y <= plot.H - plot.padB;
+      const index = inPlot ? plot.start + hoveredSlot : (plot?.end ?? 0) - 1;
+      const bar = klineBars[index];
+      updateOhlcBar(bar);
+      for (const id of ["ma5", "ma10", "ma20", "ema5", "ema10", "ema20"]) {
+        const value = plot?.indicators[id][index];
+        el(`${id}Val`).textContent = `${id.toUpperCase()}: ${value == null ? "–" : value.toFixed(plot.dec)}`;
+      }
+      cursor.hidden = !inPlot;
+      if (!inPlot) return;
+
+      const { W, H, padL, padR, padT, padB, priceH, xOf, yOf, dec, barW, priceAt } = plot;
+      const x = xOf(hoveredSlot);
+      const y = pointer.y;
+      const axisRight = W - padR;
+      const vline = el("klineVLine");
+      const hline = el("klineHLine");
+      const timeTag = el("klineTimeTag");
+      const priceTag = el("klinePriceTag");
+      Object.assign(vline.style, { left: `${x}px`, top: `${padT}px`, height: `${H - padB - padT}px` });
+      timeTag.dateTime = new Date(bar.time * 1000).toISOString();
+      timeTag.textContent = klineTimestamp.format(bar.time * 1000);
+      timeTag.title = "北京时间";
+      timeTag.style.left = `${Math.max(0, Math.min(W - timeTag.offsetWidth, x - timeTag.offsetWidth / 2))}px`;
+      timeTag.style.top = `${H - padB}px`;
+
+      const inPrice = y <= padT + priceH;
+      hline.hidden = priceTag.hidden = !inPrice;
+      if (inPrice) {
+        Object.assign(hline.style, { left: `${padL}px`, top: `${y}px`, width: `${axisRight - padL}px` });
+        priceTag.textContent = priceAt(y).toFixed(dec);
+        priceTag.style.left = `${axisRight + 2}px`;
+        priceTag.style.top = `${Math.max(0, y - 9)}px`;
+      }
+
+      const tooltip = el("klineTooltip");
+      const openY = yOf(bar.open), closeY = yOf(bar.close);
+      const bodyTop = Math.min(openY, closeY);
+      const bodyBottom = Math.max(openY, closeY, bodyTop + 1.5);
+      const onBody = inPrice && Math.abs(pointer.x - x) <= barW / 2 + 2 && y >= bodyTop - 2 && y <= bodyBottom + 2;
+      tooltip.hidden = !onBody;
+      if (!onBody) return;
+
+      const previousClose = klineBars[index - 1]?.close;
+      const baseline = previousClose > 0 ? previousClose : bar.open;
+      const change = baseline > 0 ? (bar.close / baseline - 1) * 100 : 0;
+      el("klineHoverHigh").textContent = bar.high.toFixed(dec);
+      el("klineHoverLow").textContent = bar.low.toFixed(dec);
+      el("klineChangeLabel").textContent = previousClose > 0 ? "涨跌幅" : "开收幅";
+      const changeLabel = el("klineHoverChange");
+      const percent = Number(change.toFixed(2));
+      changeLabel.className = polarity(percent);
+      changeLabel.textContent = `${percent > 0 ? "+" : ""}${percent.toFixed(2)}%`;
+      const tooltipLeft = x + tooltip.offsetWidth + 14 < axisRight ? x + 14 : x - tooltip.offsetWidth - 14;
+      const tooltipTop = y - tooltip.offsetHeight - 10 >= padT ? y - tooltip.offsetHeight - 10 : y + 10;
+      tooltip.style.left = `${Math.max(0, tooltipLeft)}px`;
+      tooltip.style.top = `${Math.min(H - padB - tooltip.offsetHeight, tooltipTop)}px`;
+    }
+
+    function getActiveChartPositionOverlay() {
+      // Prioritize active strategy position on currentSymbol if non-zero, otherwise Account #1 position if cost differs or fills occurred
+      const stratOnSym = (liveStratData?.strategies || []).find(s => s.symbol === currentSymbol && s.net_position_qty !== 0 && s.avg_cost_price);
+      if (stratOnSym) {
+        return {
+          prefix: "策略收益",
+          qty: Math.abs(stratOnSym.net_position_qty),
+          costPrice: stratOnSym.avg_cost_price,
+          pnlCny: stratOnSym.total_pnl_cny
+        };
+      }
+      const pos = accountData?.positions?.find(p => p.symbol === currentSymbol);
+      if (pos && pos.total_qty > 0 && pos.avg_cost_price) {
+        return {
+          prefix: "持仓浮盈",
+          qty: pos.total_qty,
+          costPrice: pos.avg_cost_price,
+          pnlCny: pos.unrealized_pnl_cny ?? 0
+        };
+      }
+      return null;
+    }
+
+    for (const button of klineIntervals) {
+      button.addEventListener("click", () => setKlineInterval(button.dataset.interval));
+    }
+    el("resetKlineZoom").addEventListener("click", () => {
+      resetKlineViewport();
+      drawKlines();
+    });
+
+    const klineCanvas = el("klineCanvas");
+    function trackKlinePointer(event) {
+      const rect = klineCanvas.getBoundingClientRect();
+      klinePointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+      renderKlineCursor();
+    }
+    function clearKlinePointer() {
+      klinePointer = null;
+      renderKlineCursor();
+    }
+    klineCanvas.addEventListener("pointermove", trackKlinePointer);
+    klineCanvas.addEventListener("pointerdown", trackKlinePointer);
+    klineCanvas.addEventListener("pointerleave", clearKlinePointer);
+    klineCanvas.addEventListener("pointercancel", clearKlinePointer);
+    klineCanvas.addEventListener("wheel", event => {
+      if (!klineLayout || event.ctrlKey || event.metaKey || !event.deltaY) return;
+      const rect = klineCanvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      const { padL, padR, padT, padB, start, end, slotCount, stepX } = klineLayout;
+      if (x < padL || x >= rect.width - padR || y < padT || y >= rect.height - padB) return;
+
+      event.preventDefault();
+      const zoomIn = event.deltaY < 0;
+      const size = Math.max(6, Math.min(Math.max(18, klineBars.length),
+        zoomIn ? Math.floor(slotCount / 1.25) : Math.ceil(slotCount * 1.25)));
+      if (size === slotCount) return;
+      const anchor = Math.min(end - 1, start + Math.floor((x - padL) / stepX));
+      const fraction = (x - padL) / (rect.width - padL - padR);
+      const nextEnd = Math.min(klineBars.length, Math.max(size, anchor - Math.floor(fraction * size) + size));
+      klineEnd = nextEnd === klineBars.length ? null : nextEnd;
+      klineWindow = size;
+      klinePointer = { x, y };
+      drawKlines();
+    }, { passive: false });
 
     let orderBusy = false;
     let orderRatioPercent = null;
@@ -1834,10 +2740,44 @@
       editOrderQty();
     }
 
+    let editingAmount = false;
+
     function editOrderQty() {
       orderRatioPercent = null;
+      editingAmount = false;
       status("ticketStatus", "");
       updateOrderPreview();
+    }
+
+    function editOrderAmount() {
+      orderRatioPercent = null;
+      editingAmount = true;
+      const amt = el("orderAmountInput").valueAsNumber;
+      const px = el("orderTypeSelect").value === "MARKET_5LVL_IOC"
+        ? (latestSnapshot?.last_price || getCurSpec()?.ref_price || 0)
+        : el("orderPriceInput").valueAsNumber;
+      if (Number.isFinite(amt) && amt > 0 && Number.isFinite(px) && px > 0) {
+        const rawLots = Math.floor(amt / (px * 100));
+        el("orderQtyInput").value = Math.max(100, rawLots * 100);
+      }
+      status("ticketStatus", "");
+      updateOrderPreview();
+      editingAmount = false;
+    }
+
+    function toggleTpSlBox() {
+      const on = el("enableTpSlCheck").checked;
+      el("tpSlBox").hidden = !on;
+      if (on) {
+        const spec = getCurSpec();
+        const digits = digitsFor(spec);
+        const refPx = el("orderPriceInput").valueAsNumber || latestSnapshot?.last_price || spec?.ref_price;
+        if (refPx && !el("tpPriceInput").value && !el("slPriceInput").value) {
+          const buy = orderSide === "BUY";
+          el("tpPriceInput").value = (refPx * (buy ? 1.02 : 0.98)).toFixed(digits);
+          el("slPriceInput").value = (refPx * (buy ? 0.985 : 1.015)).toFixed(digits);
+        }
+      }
     }
 
     function availableShares() {
@@ -1930,17 +2870,27 @@
       const qty = qtyInput.valueAsNumber;
       const validQty = Number.isSafeInteger(qty) && qty > 0;
       renderOrderRatio(buying, max, qty);
+
+      const estRefPx = market
+        ? (latestSnapshot?.last_price || getCurSpec()?.ref_price || 0)
+        : (el("orderPriceInput").valueAsNumber || 0);
+      if (!editingAmount && document.activeElement !== el("orderAmountInput")) {
+        el("orderAmountInput").value = (validQty && estRefPx > 0) ? (qty * estRefPx).toFixed(2) : "";
+      }
+
       el("maxTradableHint").textContent = `${buying ? "可买" : "可卖"} ${max == null ? "–" : number.format(max)} 股`;
-      el("availResourceLabel").textContent = buying ? "可用资金" : "可用持仓";
+      el("availResourceLabel").textContent = buying ? "可用资金" : "可卖持仓";
       el("availResourceVal").textContent = available == null ? "–" : buying
-        ? `${money.format(available)} 元` : `${number.format(available)} 股`;
-      el("freezeEstLabel").textContent = buying ? (market ? "按涨停价预冻" : "预计冻结（含费）") : "预计冻结股数";
+        ? `${money.format(available)} CNY` : `${number.format(available)} 股`;
+      el("freezeEstLabel").textContent = buying ? (market ? "涨停最坏预冻" : "预计冻结(含费)") : "预计冻结持仓";
       el("freezeEstVal").textContent = validQty && unit != null ? (buying
-        ? `${money.format(Number(unit * BigInt(qty)) / 1_000_000)} 元` : `${number.format(qty)} 股`) : "–";
+        ? `${money.format(Number(unit * BigInt(qty)) / 1_000_000)} CNY` : `${number.format(qty)} 股`) : "–";
       const button = el("submitOrderBtn");
+      button.className = buying ? "btn-submit-buy" : "btn-submit-sell";
       button.disabled = orderBusy || !getCurSpec() || !latestSnapshot || latestSnapshot.replay_tradable === false
         || (orderRatioPercent != null && !validQty);
-      button.textContent = orderBusy ? "正在提交…" : `提交${buying ? "买入" : "卖出"}委托`;
+      const symShort = getCurSpec()?.name || currentSymbol;
+      button.textContent = orderBusy ? "正在提交…" : `${buying ? "买入" : "卖出"} ${symShort}`;
     }
 
     let accountLoading = false;
@@ -1951,44 +2901,123 @@
       accountLoading = true;
       const revision = marketId;
       try {
-        const account = await request("/api/account/1");
+        const account = await request(`/api/account/1?symbol=${encodeURIComponent(currentSymbol)}`);
         if (revision !== marketId) return;
         accountData = account;
-        el("accTotalEq").textContent = money.format(accountData.total_equity_cny);
-        el("accFrozenCash").textContent = money.format(accountData.cash_frozen_cny);
-        el("openOrdCount").textContent = accountData.open_orders.length;
-
-        const positions = accountData.positions.map(position => {
-          const digits = digitsFor(symbolsMeta.find(spec => spec.symbol === position.symbol));
-          return `<tr>
-            <td><button type="button" class="text-button" onclick="selectSymbol('${position.symbol}')">${escapeHtml(position.name)} <span class="muted">${position.symbol}</span></button></td>
-            <td class="num-right">${number.format(position.available_qty)}</td><td class="num-right">${number.format(position.frozen_qty)}</td>
-            <td class="num-right">${number.format(position.total_qty)}</td><td class="num-right">${position.last_price.toFixed(digits)}</td>
-            <td class="num-right">${money.format(position.market_value_cny)}</td>
-          </tr>`;
-        }).join("");
-        const orders = accountData.open_orders.map(order => {
-          const digits = digitsFor(symbolsMeta.find(spec => spec.symbol === order.symbol));
-          return `<tr>
-            <td class="muted">#${order.order_id}</td><td>${order.symbol}</td>
-            <td class="${order.side === "BUY" ? "px-up" : "px-down"}">${order.side === "BUY" ? "买入" : "卖出"}</td>
-            <td class="num-right">${order.price.toFixed(digits)}</td><td class="num-right">${number.format(order.open_qty)}</td>
-            <td class="num-right">${money.format(order.frozen_cash_cny)}</td>
-            <td class="num-right"><button type="button" class="btn-ghost btn-xs" data-order="${order.order_id}" onclick="cancelOrder(${order.order_id}, this)" ${cancelPending.has(order.order_id) ? "disabled" : ""}>撤单</button></td>
-          </tr>`;
-        }).join("");
-        updateAccountTable("posTableBody", positions || '<tr><td colspan="6" class="empty">暂无持仓</td></tr>');
-        updateAccountTable("openOrdersBody", orders || '<tr><td colspan="7" class="empty">暂无未成交挂单</td></tr>');
+        if (account.kline_marks) liveKlineMarks = account.kline_marks;
+        renderAccountBlotterViews();
         updateOrderPreview();
+        drawKlines();
       } catch {
         if (!accountData) {
-          updateAccountTable("posTableBody", '<tr><td colspan="6" class="empty">账户加载失败，正在重试…</td></tr>');
-          updateAccountTable("openOrdersBody", '<tr><td colspan="7" class="empty">账户加载失败，正在重试…</td></tr>');
+          updateAccountTable("posTableBody", '<tr><td colspan="8" class="empty">账户加载失败，正在重试…</td></tr>');
+          updateAccountTable("openOrdersBody", '<tr><td colspan="10" class="empty">账户加载失败，正在重试…</td></tr>');
         }
       } finally {
         accountLoading = false;
         if (revision !== marketId) refreshAccount();
       }
+    }
+
+    function renderAccountBlotterViews() {
+      if (!accountData) return;
+      el("accTotalEq").textContent = money.format(accountData.total_equity_cny);
+      el("accFrozenCash").textContent = money.format(accountData.cash_frozen_cny);
+      el("openOrdCount").textContent = accountData.open_orders.length;
+      el("histFillCount").textContent = (accountData.recent_fills || []).length;
+
+      // Asset KPIs
+      el("assetKpiEq").textContent = money.format(accountData.total_equity_cny);
+      el("assetKpiAvail").textContent = money.format(accountData.cash_available_cny);
+      el("assetKpiFrozen").textContent = money.format(accountData.cash_frozen_cny);
+      el("assetKpiMkt").textContent = money.format(accountData.securities_value_cny);
+      const totUpnl = accountData.total_unrealized_pnl_cny ?? 0;
+      const pnlNode = el("assetKpiPnl");
+      pnlNode.textContent = `${totUpnl >= 0 ? "+" : ""}${money.format(totUpnl)}`;
+      pnlNode.className = polarity(totUpnl);
+
+      // 1. Positions Table (with avg_cost, floating PnL & quick close / TP-SL actions)
+      const positions = accountData.positions.map(pos => {
+        const digits = digitsFor(symbolsMeta.find(spec => spec.symbol === pos.symbol));
+        const upnl = pos.unrealized_pnl_cny ?? 0;
+        const upct = pos.unrealized_pnl_pct ?? 0;
+        const costPx = pos.avg_cost_price ?? pos.last_price;
+        return `<tr>
+          <td><button type="button" class="text-button" style="font-weight:580; color:var(--ink);" onclick="selectSymbol('${pos.symbol}')">${escapeHtml(pos.name)} <span class="muted">${pos.symbol}</span></button></td>
+          <td class="num-right" style="font-weight:580;">${number.format(pos.total_qty)}</td>
+          <td class="num-right">${number.format(pos.available_qty)} / <span class="muted">${number.format(pos.frozen_qty)}</span></td>
+          <td class="num-right">${costPx.toFixed(digits)}</td>
+          <td class="num-right">${pos.last_price.toFixed(digits)}</td>
+          <td class="num-right">${money.format(pos.market_value_cny)}</td>
+          <td class="num-right ${polarity(upnl)}">${upnl > 0 ? "+" : ""}${money.format(upnl)} (${upct > 0 ? "+" : ""}${upct.toFixed(2)}%)</td>
+          <td class="num-right">
+            <div class="button-row" style="justify-content:flex-end; gap:4px;">
+              <button type="button" class="btn-ghost btn-xs" onclick="selectSymbol('${pos.symbol}')">看图</button>
+              <button type="button" class="btn-ghost btn-xs" onclick="quickOpenPositionTpSl('${pos.symbol}', ${pos.available_qty}, ${pos.last_price})" ${pos.available_qty <= 0 ? "disabled" : ""}>止盈止损</button>
+              <button type="button" class="btn-ghost btn-xs" onclick="quickMarketFlatten('${pos.symbol}', ${pos.available_qty})" ${pos.available_qty <= 0 ? "disabled" : ""}>市价卖平</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join("");
+      updateAccountTable("posTableBody", positions || '<tr><td colspan="8" class="empty">暂无持仓</td></tr>');
+
+      // 2. Open Orders Table (filtered by ALL / MANUAL / STRATEGY)
+      const filteredOpen = accountData.open_orders.filter(o =>
+        openOrdFilter === "ALL" || (o.source_type || "MANUAL") === openOrdFilter
+      );
+      const ordersHtml = filteredOpen.map(order => {
+        const digits = digitsFor(symbolsMeta.find(spec => spec.symbol === order.symbol));
+        const isBot = order.source_type === "STRATEGY";
+        const origQ = order.orig_qty || order.open_qty;
+        const filledQ = order.filled_qty || 0;
+        return `<tr>
+          <td class="muted">#${order.order_id}</td>
+          <td style="font-weight:560;">${order.symbol}</td>
+          <td><span class="source-tag ${isBot ? 'is-bot' : ''}">${escapeHtml(order.source_label || "手动委托")}</span></td>
+          <td class="muted">${order.order_type || "LIMIT"} · ${order.tif || "GTC"}</td>
+          <td class="${order.side === "BUY" ? "px-up" : "px-down"}" style="font-weight:600;">${order.side === "BUY" ? "买入" : "卖出"}</td>
+          <td class="num-right">${order.price.toFixed(digits)}</td>
+          <td class="num-right">${number.format(filledQ)} / ${number.format(origQ)}</td>
+          <td class="num-right" style="color:var(--ink); font-weight:560;">${number.format(order.open_qty)}</td>
+          <td class="num-right">${money.format(order.frozen_cash_cny)}</td>
+          <td class="num-right"><button type="button" class="btn-ghost btn-xs" data-order="${order.order_id}" onclick="cancelOrder(${order.order_id}, this)" ${cancelPending.has(order.order_id) ? "disabled" : ""}>撤单</button></td>
+        </tr>`;
+      }).join("");
+      updateAccountTable("openOrdersBody", ordersHtml || '<tr><td colspan="10" class="empty">当前筛选条件下暂无活跃未成交挂单</td></tr>');
+
+      // 3. Recent Fills & Order History Blotter
+      const fillsHtml = (accountData.recent_fills || []).map(f => {
+        const digits = digitsFor(symbolsMeta.find(spec => spec.symbol === f.symbol));
+        const isBot = f.source_type === "STRATEGY";
+        return `<tr>
+          <td class="muted">${clock.format(f.time * 1000)}</td>
+          <td style="font-weight:560;">${f.symbol}</td>
+          <td><span class="source-tag ${isBot ? 'is-bot' : ''}">${escapeHtml(f.source_label)}</span></td>
+          <td class="${f.side === "BUY" ? "px-up" : "px-down"}">${f.side === "BUY" ? "买入" : "卖出"} · <span class="muted">${f.role}</span></td>
+          <td class="num-right">${f.price.toFixed(digits)}</td>
+          <td class="num-right">${number.format(f.qty)}</td>
+          <td class="num-right">${money.format(f.notional_cny)}</td>
+          <td class="num-right">${f.fee_cny.toFixed(2)}</td>
+          <td class="num-right ${polarity(f.realized_pnl_cny)}">${f.realized_pnl_cny > 0 ? "+" : ""}${money.format(f.realized_pnl_cny)}</td>
+        </tr>`;
+      }).join("");
+      el("recentFillsBody").innerHTML = fillsHtml || '<tr><td colspan="9" class="empty">暂无成交明细，可通过右侧委托单或启动实盘策略交易产生流水</td></tr>';
+
+      const histOrdHtml = (accountData.recent_orders || []).map(r => {
+        const digits = digitsFor(symbolsMeta.find(spec => spec.symbol === r.symbol));
+        const isBot = r.source_type === "STRATEGY";
+        return `<tr>
+          <td class="muted">${clock.format(r.time * 1000)} · #${r.order_id}</td>
+          <td>${r.symbol}</td>
+          <td><span class="source-tag ${isBot ? 'is-bot' : ''}">${escapeHtml(r.source_label)}</span></td>
+          <td class="muted">${r.order_type} · ${r.tif}</td>
+          <td class="${r.side === "BUY" ? "px-up" : "px-down"}">${r.side === "BUY" ? "买入" : "卖出"}</td>
+          <td class="num-right">${r.price != null ? r.price.toFixed(digits) : "五档市价"}</td>
+          <td class="num-right">${number.format(r.filled_qty)} / ${number.format(r.qty)}</td>
+          <td>${r.status}</td>
+        </tr>`;
+      }).join("");
+      el("recentOrdersBody").innerHTML = histOrdHtml || '<tr><td colspan="8" class="empty">暂无历史委托记录</td></tr>';
     }
 
     function updateAccountTable(id, html) {
@@ -2035,6 +3064,12 @@
       try {
         const payload = { market_id: marketId, account_id: 1, symbol: currentSymbol, side: orderSide, order_type: orderType,
           tif: el("tifSelect").value, price, qty, stp_mode: "CANCEL_OLDEST" };
+        if (el("enableTpSlCheck").checked) {
+          const tpV = el("tpPriceInput").valueAsNumber;
+          const slV = el("slPriceInput").valueAsNumber;
+          if (Number.isFinite(tpV) && tpV > 0) payload.take_profit_price = tpV;
+          if (Number.isFinite(slV) && slV > 0) payload.stop_loss_price = slV;
+        }
         const result = await request("/api/order", payload);
         if (payload.market_id !== marketId) return;
         const labels = {
@@ -2044,12 +3079,13 @@
           REJECTED_INSUFFICIENT_POSITION: "拒单，可用持仓不足", REJECTED_INVALID_PARAM: "拒单，委托参数无效"
         };
         const latSuffix = result.engine_core_us !== undefined ? ` · 撮合内核 ${result.engine_core_us} µs` : "";
+        const guardSuffix = result.tp_sl_strategy_id ? " · 已挂载止盈止损盯盘" : "";
         const reply = `${labels[result.status] || result.status} · #${result.order_id}`;
-        status("ticketStatus", `${payload.symbol} · ${reply}`, !result.accepted);
-        logStatus(`${payload.symbol} ${payload.side === "BUY" ? "买入" : "卖出"} ${number.format(qty)} 股 · ${reply}${latSuffix}`, !result.accepted);
+        status("ticketStatus", `${payload.symbol} · ${reply}${guardSuffix}`, !result.accepted);
+        logStatus(`${payload.symbol} ${payload.side === "BUY" ? "买入" : "卖出"} ${number.format(qty)} 股 · ${reply}${latSuffix}${guardSuffix}`, !result.accepted);
         setSnapshot(result.snapshot);
         refreshLatencyHud();
-        await refreshAccount();
+        await Promise.all([refreshAccount(), refreshLiveStrategies()]);
       } catch {
         status("ticketStatus", "未收到委托回报，请先查看挂单与成交。", true);
       } finally {
@@ -2201,13 +3237,13 @@
       if (next && replay && next.position < replay.position) return;
       replay = next;
       el("replayBar").hidden = !replay;
-      el("liveChartIntervals").hidden = Boolean(replay);
+      updateKlinePeriods();
       el("historicalChartPeriod").hidden = !replay;
       el("depthTitle").textContent = replay ? "模拟十档盘口" : "十档盘口";
       el("tapeTitle").textContent = replay ? "模拟逐笔成交" : "逐笔成交";
       updateSimBadge(replay ? replay.running : data.sim_running);
       if (!replay) return;
-      el("historicalChartPeriod").textContent = `历史 ${replayLabels[replay.period]} K 线`;
+      el("historicalChartPeriod").textContent = `回放基准 · ${replayLabels[replay.period]}`;
       const stamp = new Date(replay.time * 1000);
       el("replayClock").dateTime = stamp.toISOString();
       el("replayClock").textContent = `${replayClock.format(stamp)} 北京时间`;
@@ -3303,13 +4339,302 @@
       });
     }
 
+    // --- Live Strategy Trading & Real-Time Market Watch Functions ---
+    const LIVE_BOT_DESC = {
+      dual_ma: "实时跟踪盘口快慢均线差值，金叉突破阈值主动买入，死叉自动止盈平仓，并在 K 线标注 B/S 点。",
+      grid_maker: "围绕当前中间价对称铺设多层 Post-Only 双边限价网格，震荡行情中自动高抛低吸赚取价差。",
+      rsi_reversion: "实时计算 Wilder RSI 强弱指标，触及超卖阈值逢低买入、触及超买阈值分批派发。",
+      twap_exec: "将大额委托均匀切分为多笔小额子单按固定节拍执行，显著降低主动扫盘的市场冲击成本。",
+      tp_sl_guard: "毫秒级盯盘最新成交价，一旦触及设定止盈或止损价立即发送五档市价单锁定盈亏。"
+    };
+
+    function syncLiveBotSymbolOptions() {
+      const sel = el("liveBotSymSelect");
+      if (!sel || !symbolsMeta.length) return;
+      const prev = sel.value || currentSymbol;
+      sel.innerHTML = symbolsMeta.map(sp =>
+        `<option value="${sp.symbol}">${escapeHtml(sp.name)} (${sp.symbol})</option>`
+      ).join("");
+      sel.value = symbolsMeta.some(s => s.symbol === prev) ? prev : currentSymbol;
+    }
+
+    function renderLiveBotParamInputs() {
+      const tpl = el("liveBotTplSelect").value;
+      el("liveBotTplDesc").textContent = LIVE_BOT_DESC[tpl] || "";
+      const box = el("liveBotParamsBox");
+      const spec = symbolsMeta.find(s => s.symbol === (el("liveBotSymSelect").value || currentSymbol)) || getCurSpec();
+      const refPx = latestSnapshot?.last_price || spec?.ref_price || 11.5;
+      const digits = digitsFor(spec);
+
+      if (tpl === "dual_ma") {
+        box.innerHTML = `
+          <label class="field"><span class="field-label">快线周期</span><input id="bpFast" class="input" type="number" min="2" max="60" value="5"></label>
+          <label class="field"><span class="field-label">慢线周期</span><input id="bpSlow" class="input" type="number" min="5" max="180" value="15"></label>
+          <label class="field"><span class="field-label">触发阈值(档)</span><input id="bpThresh" class="input" type="number" min="1" max="200" value="12"></label>
+          <label class="field"><span class="field-label">单笔股数</span><input id="bpQty" class="input" type="number" min="100" step="100" value="300"></label>`;
+      } else if (tpl === "grid_maker") {
+        const stepYuan = ((spec?.tick_step || 0.01) * 2).toFixed(digits);
+        box.innerHTML = `
+          <label class="field"><span class="field-label">网格间距(元)</span><input id="bpGridYuan" class="input" type="number" step="${spec?.tick_step || 0.01}" value="${stepYuan}"></label>
+          <label class="field"><span class="field-label">每边挂单层数</span><input id="bpLevels" class="input" type="number" min="1" max="5" value="3"></label>
+          <label class="field"><span class="field-label">每格股数</span><input id="bpQty" class="input" type="number" min="100" step="100" value="200"></label>
+          <label class="field"><span class="field-label">净持仓上限(股)</span><input id="bpMaxInv" class="input" type="number" min="200" step="200" value="1800"></label>`;
+      } else if (tpl === "rsi_reversion") {
+        box.innerHTML = `
+          <label class="field"><span class="field-label">RSI 周期</span><input id="bpRsiP" class="input" type="number" min="4" max="60" value="12"></label>
+          <label class="field"><span class="field-label">单笔股数</span><input id="bpQty" class="input" type="number" min="100" step="100" value="300"></label>
+          <label class="field"><span class="field-label">超卖买入线</span><input id="bpOversold" class="input" type="number" min="10" max="49" value="34"></label>
+          <label class="field"><span class="field-label">超买卖出线</span><input id="bpOverbought" class="input" type="number" min="51" max="90" value="66"></label>`;
+      } else if (tpl === "twap_exec") {
+        box.innerHTML = `
+          <label class="field"><span class="field-label">执行方向</span><select id="bpSide" class="select"><option value="BUY">分批买入</option><option value="SELL">分批卖出</option></select></label>
+          <label class="field"><span class="field-label">母单总股数</span><input id="bpTotQty" class="input" type="number" min="200" step="100" value="1500"></label>
+          <label class="field"><span class="field-label">单次子单股数</span><input id="bpSliceQty" class="input" type="number" min="100" step="100" value="300"></label>
+          <label class="field"><span class="field-label">拆单间隔(步)</span><input id="bpInterval" class="input" type="number" min="1" max="20" value="2"></label>`;
+      } else if (tpl === "tp_sl_guard") {
+        box.innerHTML = `
+          <label class="field"><span class="field-label">触发平仓方向</span><select id="bpCloseSide" class="select"><option value="SELL">多单止盈止损(卖出)</option><option value="BUY">空头/回补买入</option></select></label>
+          <label class="field"><span class="field-label">保护股数</span><input id="bpQty" class="input" type="number" min="100" step="100" value="500"></label>
+          <label class="field"><span class="field-label">止盈触发价</span><input id="bpTpPx" class="input" type="number" step="${spec?.tick_step || 0.01}" value="${(refPx * 1.02).toFixed(digits)}"></label>
+          <label class="field"><span class="field-label">止损触发价</span><input id="bpSlPx" class="input" type="number" step="${spec?.tick_step || 0.01}" value="${(refPx * 0.985).toFixed(digits)}"></label>`;
+      }
+    }
+    el("liveBotSymSelect")?.addEventListener("change", renderLiveBotParamInputs);
+
+    function openBotCreatorQuick() {
+      switchTicketMode("bot");
+      el("liveBotSymSelect").value = currentSymbol;
+      renderLiveBotParamInputs();
+      el("liveBotForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    el("liveBotForm").addEventListener("submit", async event => {
+      event.preventDefault();
+      const btn = el("createLiveBotBtn");
+      const tpl = el("liveBotTplSelect").value;
+      const sym = el("liveBotSymSelect").value || currentSymbol;
+      const acc = Number(el("liveBotAccSelect").value) || 1;
+      const name = (el("liveBotNameInput").value || "").trim() || null;
+      const params = {};
+
+      if (tpl === "dual_ma") {
+        params.fast_window = Number(el("bpFast").value) || 5;
+        params.slow_window = Number(el("bpSlow").value) || 15;
+        params.threshold_ticks = Number(el("bpThresh").value) || 12;
+        params.order_qty = Number(el("bpQty").value) || 300;
+      } else if (tpl === "grid_maker") {
+        const gYuan = Number(el("bpGridYuan").value) || 0.02;
+        params.grid_step_ticks = Math.max(10, Math.round(gYuan * 10000));
+        params.levels_per_side = Number(el("bpLevels").value) || 3;
+        params.order_qty = Number(el("bpQty").value) || 200;
+        params.max_inventory = Number(el("bpMaxInv").value) || 1800;
+      } else if (tpl === "rsi_reversion") {
+        params.rsi_period = Number(el("bpRsiP").value) || 12;
+        params.order_qty = Number(el("bpQty").value) || 300;
+        params.oversold = Number(el("bpOversold").value) || 34;
+        params.overbought = Number(el("bpOverbought").value) || 66;
+      } else if (tpl === "twap_exec") {
+        params.side = el("bpSide").value;
+        params.total_qty = Number(el("bpTotQty").value) || 1500;
+        params.slice_qty = Number(el("bpSliceQty").value) || 300;
+        params.interval_steps = Number(el("bpInterval").value) || 2;
+      } else if (tpl === "tp_sl_guard") {
+        params.close_side = el("bpCloseSide").value;
+        params.qty = Number(el("bpQty").value) || 500;
+        const tp = Number(el("bpTpPx").value);
+        const sl = Number(el("bpSlPx").value);
+        if (tp > 0) params.take_profit_price = tp;
+        if (sl > 0) params.stop_loss_price = sl;
+      }
+
+      btn.disabled = true;
+      status("liveBotCreateStatus", "正在部署实盘策略至撮合网关…");
+      try {
+        const res = await request("/api/live_strategies/create", {
+          market_id: marketId, template: tpl, symbol: sym, account_id: acc, name, params
+        });
+        liveStratData = res.dashboard;
+        el("liveBotNameInput").value = "";
+        status("liveBotCreateStatus", "实盘策略已启动，下方实时盯盘中。");
+        logStatus(`已启动实盘策略（${sym}）· 当前运行策略 ${res.dashboard.running_count} 个。`);
+        if (sym !== currentSymbol) await selectSymbol(sym);
+        switchAccountTab("strat");
+        renderLiveStrategiesView();
+        await refreshAccount();
+      } catch (err) {
+        status("liveBotCreateStatus", err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    async function refreshLiveStrategies() {
+      try {
+        const dash = await request(`/api/live_strategies?symbol=${encodeURIComponent(currentSymbol)}`);
+        liveStratData = dash;
+        if (dash.kline_marks) liveKlineMarks = dash.kline_marks;
+        renderLiveStrategiesView();
+        drawKlines();
+      } catch {}
+    }
+
+    function renderLiveStrategiesView() {
+      if (!liveStratData) return;
+      el("liveStratCount").textContent = liveStratData.running_count;
+      const aggPnl = liveStratData.aggregate_pnl_cny || 0;
+      const hdrPnl = el("hdrLiveStratPnl");
+      hdrPnl.textContent = `${aggPnl >= 0 ? "+" : ""}${money.format(aggPnl)}`;
+      hdrPnl.className = polarity(aggPnl);
+
+      const watchOnSym = (liveStratData.strategies || []).filter(s => s.symbol === currentSymbol && s.status === "RUNNING");
+      el("liveWatchBanner").textContent = watchOnSym.length
+        ? `实时盯盘：${watchOnSym[0].name} · ${watchOnSym[0].latest_signal}`
+        : `全市场运行中策略 ${liveStratData.running_count} 个（点击查看盯盘）`;
+
+      el("liveStratSummaryText").textContent =
+        `运行中 ${liveStratData.running_count} / 共 ${liveStratData.total_count} 个策略 · 累计成交 ${number.format(liveStratData.aggregate_fills)} 笔 · 组合净收益 ${aggPnl >= 0 ? "+" : ""}${money.format(aggPnl)} 元`;
+
+      const list = liveStratData.strategies || [];
+      if (!list.length) {
+        el("liveStrategiesBody").innerHTML = '<tr><td colspan="9" class="empty">当前暂无实盘策略，点击右上角“+ 新建实盘策略”或在右侧下单区切换至“策略交易”创建</td></tr>';
+        return;
+      }
+
+      const statusBadge = st => {
+        if (st === "RUNNING") return '<span class="tag"><span class="dot dot-green"></span>运行盯盘中</span>';
+        if (st === "PAUSED") return '<span class="tag"><span class="dot dot-amber"></span>已暂停</span>';
+        if (st === "TRIGGERED" || st === "COMPLETED") return '<span class="tag"><span class="dot" style="background:var(--accent)"></span>已完成触发</span>';
+        return '<span class="tag"><span class="dot"></span>已终止</span>';
+      };
+
+      el("liveStrategiesBody").innerHTML = list.map((s, idx) => {
+        const digits = digitsFor(symbolsMeta.find(sp => sp.symbol === s.symbol));
+        const toggleAct = s.status === "RUNNING" ? "pause" : "resume";
+        const toggleTxt = s.status === "RUNNING" ? "暂停" : "恢复";
+        return `<tr>
+          <td>${statusBadge(s.status)}</td>
+          <td class="strat-name-cell">
+            <div style="font-weight:600; color:var(--ink); overflow:hidden; text-overflow:ellipsis;" title="${escapeHtml(s.name)}">${escapeHtml(s.name)}</div>
+            <div class="muted" style="font-size:11px;">账户 #${s.account_id} · 步数 ${number.format(s.step_count)}</div>
+          </td>
+          <td><button type="button" class="text-button" style="font-weight:580; color:var(--accent);" onclick="selectSymbol('${s.symbol}')">${s.symbol}</button></td>
+          <td class="strat-signal-cell">
+            <div style="color:var(--ink); font-size:12px;">${escapeHtml(s.latest_signal)}</div>
+            <div class="muted" style="font-size:11px;">${escapeHtml(s.last_action_text)}</div>
+          </td>
+          <td class="num-right">
+            <div class="${polarity(s.net_position_qty)}" style="font-weight:580;">${s.net_position_qty > 0 ? "+" : ""}${number.format(s.net_position_qty)} 股</div>
+            <div class="muted" style="font-size:11px;">均价 ${s.avg_cost_price != null ? s.avg_cost_price.toFixed(digits) : "–"}</div>
+          </td>
+          <td class="num-right">${s.active_order_count} 挂 / ${number.format(s.total_fills)} 成</td>
+          <td class="num-right ${polarity(s.total_pnl_cny)}" style="font-weight:620;">
+            ${s.total_pnl_cny >= 0 ? "+" : ""}${money.format(s.total_pnl_cny)}
+            <div class="muted" style="font-size:11px;">费 ${s.total_fees_cny.toFixed(2)}</div>
+          </td>
+          <td><canvas id="stratSpark_${idx}" class="strat-spark" width="78" height="24"></canvas></td>
+          <td class="num-right">
+            <div class="button-row" style="justify-content:flex-end; gap:4px;">
+              <button type="button" class="btn-ghost btn-xs" onclick="selectSymbol('${s.symbol}')">看图</button>
+              <button type="button" class="btn-ghost btn-xs" onclick="controlLiveStrategy('${escapeHtml(s.strategy_id)}', '${toggleAct}')">${toggleTxt}</button>
+              <button type="button" class="btn-ghost btn-xs" onclick="controlLiveStrategy('${escapeHtml(s.strategy_id)}', 'close_and_stop')" ${s.status === "STOPPED" ? "disabled" : ""}>平仓</button>
+              <button type="button" class="btn-ghost btn-xs" onclick="controlLiveStrategy('${escapeHtml(s.strategy_id)}', 'delete')">移除</button>
+            </div>
+          </td>
+        </tr>`;
+      }).join("");
+
+      // Draw inline mini PnL sparklines
+      list.forEach((s, idx) => {
+        const c = el(`stratSpark_${idx}`);
+        if (!c) return;
+        const arr = s.pnl_sparkline || [];
+        const ctx = c.getContext("2d");
+        ctx.clearRect(0, 0, c.width, c.height);
+        if (arr.length < 2) {
+          ctx.strokeStyle = "rgba(255,255,255,0.18)";
+          ctx.beginPath(); ctx.moveTo(2, 13); ctx.lineTo(90, 13); ctx.stroke();
+          return;
+        }
+        const mn = Math.min(...arr), mx = Math.max(...arr);
+        const span = Math.max(1e-3, mx - mn);
+        ctx.beginPath();
+        const xSpan = c.width - 4, yMax = c.height - 3;
+        arr.forEach((v, i) => {
+          const x = 2 + (i / (arr.length - 1)) * xSpan;
+          const y = yMax - ((v - mn) / span) * (c.height - 6);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = arr.at(-1) >= 0 ? "#f58288" : "#69c9a0";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      });
+    }
+
+    async function controlLiveStrategy(strategyId, action) {
+      try {
+        liveStratData = await request(`/api/live_strategies/${encodeURIComponent(strategyId)}/action`, {
+          market_id: marketId, action
+        });
+        renderLiveStrategiesView();
+        await Promise.all([refreshAccount(), request(`/api/snapshot/${currentSymbol}`).then(setSnapshot).catch(() => {})]);
+        logStatus(`策略 ${strategyId} 已执行操作：${action}。`);
+      } catch (err) {
+        logStatus(err.message, true);
+      }
+    }
+
+    async function cancelAllOpenOrders() {
+      try {
+        const res = await request("/api/order/cancel_all", {
+          market_id: marketId, account_id: 1, source_filter: openOrdFilter
+        });
+        logStatus(`批量撤单完成：共撤销 ${res.canceled_count} 笔挂单。`);
+        await Promise.all([refreshAccount(), refreshLiveStrategies()]);
+      } catch (err) {
+        logStatus(err.message, true);
+      }
+    }
+
+    async function quickMarketFlatten(sym, availQty) {
+      if (availQty <= 0) return;
+      const lotQty = Math.min(availQty, 2000); // Cap per click to avoid accidental full wipe, or sell up to 2000 sh
+      try {
+        const res = await request("/api/order", {
+          market_id: marketId, account_id: 1, symbol: sym, side: "SELL",
+          order_type: "MARKET_5LVL_IOC", tif: "IOC", price: 0, qty: lotQty, stp_mode: "CANCEL_OLDEST"
+        });
+        logStatus(`${sym} 五档市价快速减仓/平仓 ${number.format(lotQty)} 股 · ${res.status}`);
+        if (sym === currentSymbol) setSnapshot(res.snapshot);
+        await refreshAccount();
+      } catch (err) {
+        logStatus(err.message, true);
+      }
+    }
+
+    function quickOpenPositionTpSl(sym, availQty, lastPx) {
+      selectSymbol(sym);
+      switchTicketMode("bot");
+      el("liveBotTplSelect").value = "tp_sl_guard";
+      el("liveBotSymSelect").value = sym;
+      renderLiveBotParamInputs();
+      if (el("bpQty")) el("bpQty").value = Math.min(availQty, 1000);
+      const spec = symbolsMeta.find(s => s.symbol === sym);
+      const dec = digitsFor(spec);
+      if (el("bpTpPx")) el("bpTpPx").value = (lastPx * 1.02).toFixed(dec);
+      if (el("bpSlPx")) el("bpSlPx").value = (lastPx * 0.985).toFixed(dec);
+      el("liveBotForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
     async function bootstrap() {
       const loaded = await loadSymbols();
       if (loaded) await selectSymbol(currentSymbol);
-      await Promise.all([refreshAccount(), runAudit(true), syncFlowTelemetry(), refreshLatencyHud()]);
-      if (loaded && el("auditText").textContent !== "核验失败") logStatus("模拟交易终端已就绪。");
+      await Promise.all([refreshAccount(), refreshLiveStrategies(), runAudit(true), syncFlowTelemetry(), refreshLatencyHud(), refreshSnapshotsList()]);
+      if (loaded && el("auditText").textContent !== "核验失败") logStatus("模拟交易与实盘策略盯盘终端已就绪。");
       connectWS();
-      setInterval(refreshAccount, 2000);
+      setInterval(() => {
+        refreshAccount();
+        if (document.getElementById("viewLive").classList.contains("active")) refreshLiveStrategies();
+      }, 1600);
       setInterval(syncFlowTelemetry, 4000);
       setInterval(async () => {
         const wasEmpty = !symbolsMeta.length;

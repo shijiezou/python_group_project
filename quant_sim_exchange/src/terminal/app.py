@@ -40,8 +40,10 @@ from src.core.fixed_point import CASH_SCALE, PRICE_SCALE, price_from_str
 from src.core.models import OrderType, Side, STPMode, TimeInForce
 from src.distributed.grid_scheduler import GridSearchScheduler, expand_param_grid
 from src.market_data.history import MAX_SYMBOLS, SOURCE, HistoryStore
+from src.market_data.hub import KLINE_SECONDS
 from src.storage.parquet_store import ParquetTickStore
 from src.storage.snapshot_store import ExchangeSnapshotStore
+from src.strategies.live_manager import STRATEGY_TEMPLATES
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
@@ -61,6 +63,29 @@ class OrderRequestModel(BaseModel):
     price: float = Field(default=11.50, ge=0.0)
     qty: int = Field(default=100, gt=0)
     stp_mode: str = Field(default="CANCEL_OLDEST", pattern="^(NONE|CANCEL_OLDEST|CANCEL_NEWEST|CANCEL_BOTH)$")
+    take_profit_price: float | None = Field(default=None, gt=0.0)
+    stop_loss_price: float | None = Field(default=None, gt=0.0)
+
+
+class CancelAllRequestModel(BaseModel):
+    market_id: int | None = Field(default=None, ge=0)
+    account_id: int = Field(default=1, ge=1)
+    symbol: str | None = None
+    source_filter: Literal["ALL", "MANUAL", "STRATEGY"] = "ALL"
+
+
+class LiveStrategyCreateModel(BaseModel):
+    market_id: int | None = Field(default=None, ge=0)
+    template: Literal["dual_ma", "grid_maker", "rsi_reversion", "twap_exec", "tp_sl_guard"]
+    symbol: str = Field(default="000001.SZ")
+    account_id: int = Field(default=1, ge=1, le=9)
+    name: str | None = Field(default=None, max_length=48)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+class LiveStrategyActionModel(BaseModel):
+    market_id: int | None = Field(default=None, ge=0)
+    action: Literal["pause", "resume", "cancel_orders", "close_and_stop", "delete"]
 
 
 class CancelRequestModel(BaseModel):
@@ -555,36 +580,55 @@ async def get_snapshot(symbol: str) -> dict[str, Any]:
 async def get_klines(symbol: str, interval: str = "1s", limit: int = 120) -> dict[str, Any]:
     if symbol not in state.arena.exchange.sym_to_id:
         raise HTTPException(status_code=404, detail=f"Unknown symbol {symbol}")
+    hub = state.arena.hub
+    actual_interval = hub.kline_interval(interval)
     return {
         "symbol": symbol,
-        "interval": state.replay.period if state.replay else interval,
-        "bars": state.arena.hub.get_klines(symbol, interval=interval, limit=limit),
+        "interval": actual_interval,
+        "interval_seconds": KLINE_SECONDS["1h" if actual_interval == "60m" else actual_interval],
+        "bars": hub.get_klines(symbol, interval=interval, limit=limit),
     }
 
 
 @app.get("/api/account/{account_id}")
-async def get_account(account_id: int) -> dict[str, Any]:
+async def get_account(account_id: int, symbol: str | None = None) -> dict[str, Any]:
     ex = state.arena.exchange
+    lm = state.arena.live_manager
+    lm.ingest_hub_trades(state.arena)
+
     cash_avail = ex.get_cash_available(account_id)
     cash_frozen = ex.get_cash_frozen(account_id)
     positions = []
     total_mkt_val_micro = 0
+    total_unrealized_pnl_cny = 0.0
     for sid, sym in enumerate(ex.id_to_sym):
         avail_q = ex.get_sec_available(account_id, sid)
         froz_q = ex.get_sec_frozen(account_id, sid)
+        tot_q = avail_q + froz_q
         snap = ex.snapshot_l2(sid, 1)
         lpx = state.replay.mark_price_tick(sym) if state.replay else snap["last_price_tick"]
-        mkt_micro = (avail_q + froz_q) * lpx * 100
+        mkt_micro = tot_q * lpx * 100
         total_mkt_val_micro += mkt_micro
+
+        tracker = lm.account_cost_trackers.get((account_id, sym))
+        avg_cost_tick = tracker.avg_cost_tick if (tracker and tracker.avg_cost_tick > 0) else state.arena.specs[sym].ref_px_tick
+        unreal_cny = round((tot_q * (lpx - avg_cost_tick) * 100) / CASH_SCALE, 2) if tot_q > 0 else 0.0
+        unreal_pct = round(100.0 * (lpx - avg_cost_tick) / max(1, avg_cost_tick), 2) if tot_q > 0 else 0.0
+        total_unrealized_pnl_cny += unreal_cny
+
         positions.append(
             {
                 "symbol": sym,
                 "name": state.arena.specs[sym].name,
                 "available_qty": avail_q,
                 "frozen_qty": froz_q,
-                "total_qty": avail_q + froz_q,
+                "total_qty": tot_q,
+                "avg_cost_price": round(avg_cost_tick / PRICE_SCALE, 4),
                 "last_price": round(lpx / PRICE_SCALE, 4),
                 "market_value_cny": round(mkt_micro / CASH_SCALE, 2),
+                "unrealized_pnl_cny": unreal_cny,
+                "unrealized_pnl_pct": unreal_pct,
+                "realized_pnl_cny": round(tracker.realized_pnl_micro / CASH_SCALE, 2) if tracker else 0.0,
             }
         )
 
@@ -592,6 +636,42 @@ async def get_account(account_id: int) -> dict[str, Any]:
     for o in open_orders:
         o["price"] = round(o["price_tick"] / PRICE_SCALE, 4)
         o["frozen_cash_cny"] = round(o["frozen_cash_micro"] / CASH_SCALE, 2)
+        rec = lm.order_records.get(int(o["order_id"]))
+        o["orig_qty"] = rec.qty if rec else o["open_qty"]
+        o["filled_qty"] = max(0, o["orig_qty"] - o["open_qty"])
+        o["order_type"] = rec.order_type if rec else "LIMIT"
+        o["tif"] = rec.tif if rec else "GTC"
+        o["source_type"] = rec.source_type if rec else "MANUAL"
+        o["source_label"] = rec.source_label if rec else "手动委托"
+        o["strategy_id"] = rec.strategy_id if rec else None
+        o["created_ts_sec"] = rec.created_ts_sec if rec else 0
+
+    recent_orders = []
+    for oid_h in list(lm.order_history_ids)[:60]:
+        rec = lm.order_records.get(oid_h)
+        if rec and rec.account_id in (account_id, 2):
+            recent_orders.append(
+                {
+                    "order_id": rec.order_id,
+                    "account_id": rec.account_id,
+                    "symbol": rec.symbol,
+                    "side": rec.side,
+                    "order_type": rec.order_type,
+                    "tif": rec.tif,
+                    "price": round(rec.price_tick / PRICE_SCALE, 4) if rec.price_tick > 0 else None,
+                    "qty": rec.qty,
+                    "filled_qty": rec.filled_qty,
+                    "status": rec.status,
+                    "source_type": rec.source_type,
+                    "source_label": rec.source_label,
+                    "strategy_id": rec.strategy_id,
+                    "time": rec.created_ts_sec,
+                }
+            )
+
+    recent_fills = [
+        f for f in list(lm.trade_blotter)[:60] if f["account_id"] in (account_id, 2)
+    ]
 
     return {
         "account_id": account_id,
@@ -600,9 +680,13 @@ async def get_account(account_id: int) -> dict[str, Any]:
         "max_fee_ppm": ex.max_fee_ppm,
         "cash_frozen_cny": round(cash_frozen / CASH_SCALE, 2),
         "securities_value_cny": round(total_mkt_val_micro / CASH_SCALE, 2),
+        "total_unrealized_pnl_cny": round(total_unrealized_pnl_cny, 2),
         "total_equity_cny": round((cash_avail + cash_frozen + total_mkt_val_micro) / CASH_SCALE, 2),
         "positions": positions,
         "open_orders": open_orders,
+        "recent_orders": recent_orders,
+        "recent_fills": recent_fills,
+        "kline_marks": list(lm.kline_marks.get(symbol, ()))[-50:] if symbol else [],
     }
 
 
@@ -656,9 +740,40 @@ async def post_order(req: OrderRequestModel) -> dict[str, Any]:
         ts_ord,
     )
     t_core_ns = time.perf_counter_ns()
+    state.arena.live_manager.register_order(
+        order_id=oid,
+        account_id=req.account_id,
+        symbol=req.symbol,
+        side=req.side,
+        order_type=req.order_type,
+        tif=req.tif,
+        price_tick=px_tick,
+        qty=req.qty,
+        status_code=rc,
+        ts_ns=ts_ord,
+    )
     state.arena.hub.ingest_from_exchange(emit_snapshots=True)
     t_hub_ns = time.perf_counter_ns()
     state.latency_tracker.record_order_ingress(oid, t_in_ns, t_core_ns, t_hub_ns)
+    state.arena.live_manager.ingest_hub_trades(state.arena)
+
+    attached_guard_id: str | None = None
+    rec_after = state.arena.live_manager.order_records.get(oid)
+    guard_qty = req.qty if rc in (1, 2, 3) else (rec_after.filled_qty if (rc == 4 and rec_after) else 0)
+    if guard_qty > 0 and (req.take_profit_price is not None or req.stop_loss_price is not None):
+        guard = state.arena.live_manager.create_strategy(
+            template="tp_sl_guard",
+            symbol=req.symbol,
+            account_id=req.account_id,
+            custom_name=f"止盈止损盯盘 · #{oid}",
+            params={
+                "close_side": "SELL" if req.side == "BUY" else "BUY",
+                "qty": guard_qty,
+                "take_profit_price": req.take_profit_price,
+                "stop_loss_price": req.stop_loss_price,
+            },
+        )
+        attached_guard_id = guard.strategy_id
 
     status_labels = {
         1: "ACCEPTED",
@@ -678,6 +793,7 @@ async def post_order(req: OrderRequestModel) -> dict[str, Any]:
         "status": status_labels.get(rc, f"CODE_{rc}"),
         "engine_core_us": round((t_core_ns - t_in_ns) / 1000.0, 2),
         "gateway_to_hub_us": round((t_hub_ns - t_in_ns) / 1000.0, 2),
+        "tp_sl_strategy_id": attached_guard_id,
         "snapshot": state.arena.hub.build_l2_snapshot(req.symbol, depth=10),
     }
 
@@ -687,7 +803,101 @@ async def post_cancel(req: CancelRequestModel) -> dict[str, Any]:
     validate_market(req.market_id)
     ok = state.arena.exchange.cancel_order(req.order_id, state.order_time_ns())
     state.arena.hub.ingest_from_exchange(emit_snapshots=True)
+    state.arena.live_manager.ingest_hub_trades(state.arena)
     return {"order_id": req.order_id, "canceled": ok}
+
+
+@app.post("/api/order/cancel_all")
+async def post_cancel_all(req: CancelAllRequestModel) -> dict[str, Any]:
+    validate_market(req.market_id)
+    ex = state.arena.exchange
+    lm = state.arena.live_manager
+    open_list = ex.list_open_orders(account_id=req.account_id, limit=500)
+    canceled = 0
+    now_ns = state.order_time_ns()
+    for o in open_list:
+        oid = int(o["order_id"])
+        if req.symbol and o["symbol"] != req.symbol:
+            continue
+        rec = lm.order_records.get(oid)
+        src = rec.source_type if rec else "MANUAL"
+        if req.source_filter != "ALL" and src != req.source_filter:
+            continue
+        if ex.cancel_order(oid, now_ns):
+            canceled += 1
+    state.arena.hub.ingest_from_exchange(emit_snapshots=True)
+    lm.ingest_hub_trades(state.arena)
+    return {"canceled_count": canceled}
+
+
+@app.get("/api/live_strategies")
+async def get_live_strategies(symbol: str | None = None) -> dict[str, Any]:
+    return state.arena.live_manager.dashboard_payload(state.arena, symbol_filter=symbol)
+
+
+@app.post("/api/live_strategies/create")
+async def create_live_strategy(req: LiveStrategyCreateModel) -> dict[str, Any]:
+    validate_market(req.market_id)
+    if req.symbol not in state.arena.exchange.sym_to_id:
+        raise HTTPException(status_code=404, detail=f"未知标的：{req.symbol}")
+    try:
+        inst = state.arena.live_manager.create_strategy(
+            template=req.template,
+            symbol=req.symbol,
+            account_id=req.account_id,
+            params=req.params,
+            custom_name=req.name,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    # Run an immediate step so grid/TWAP orders appear on book instantaneously!
+    state.arena.live_manager.step_all(state.arena, state.order_time_ns())
+    state.arena.hub.publish_snapshots([req.symbol])
+    return {
+        "created": inst.strategy_id,
+        "dashboard": state.arena.live_manager.dashboard_payload(state.arena, symbol_filter=req.symbol),
+    }
+
+
+@app.post("/api/live_strategies/{strategy_id}/action")
+async def control_live_strategy(strategy_id: str, req: LiveStrategyActionModel) -> dict[str, Any]:
+    validate_market(req.market_id)
+    lm = state.arena.live_manager
+    inst = lm.strategies.get(strategy_id)
+    if inst is None:
+        raise HTTPException(status_code=404, detail=f"策略实例不存在：{strategy_id}")
+
+    now_ns = state.order_time_ns()
+    sym = inst.symbol
+    if req.action == "pause":
+        lm.cancel_strategy_orders(state.arena, inst, now_ns)
+        inst.status = "PAUSED"
+        inst.last_action_text = "已手动暂停并撤销挂单"
+    elif req.action == "resume":
+        inst.status = "RUNNING"
+        inst.last_action_text = "策略已恢复运行"
+        lm.step_all(state.arena, now_ns)
+    elif req.action == "cancel_orders":
+        cnt = lm.cancel_strategy_orders(state.arena, inst, now_ns)
+        inst.last_action_text = f"已撤销该策略 {cnt} 笔活跃挂单"
+    elif req.action == "close_and_stop":
+        lm.cancel_strategy_orders(state.arena, inst, now_ns)
+        net_q = inst.cost_tracker.net_qty
+        if net_q != 0 and sym in state.arena.exchange.sym_to_id:
+            close_side = Side.SELL if net_q > 0 else Side.BUY
+            lm._submit_bot_order(
+                state.arena, inst, close_side, OrderType.MARKET_5LVL_IOC, TimeInForce.IOC, 0, abs(net_q), now_ns
+            )
+        inst.status = "STOPPED"
+        inst.last_action_text = "已终止策略并执行市价平仓"
+    elif req.action == "delete":
+        lm.cancel_strategy_orders(state.arena, inst, now_ns)
+        lm.strategies.pop(strategy_id, None)
+
+    state.arena.hub.ingest_from_exchange(emit_snapshots=True)
+    lm.ingest_hub_trades(state.arena)
+    return lm.dashboard_payload(state.arena, symbol_filter=sym)
 
 
 @app.post("/api/shock")
@@ -881,6 +1091,7 @@ async def load_snapshot(req: SnapshotLoadModel) -> dict[str, Any]:
         restored = await asyncio.to_thread(snapshot_store().load_into_arena, state.demo_arena, req.snapshot_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    state.demo_arena.live_manager._hub_frame_cursors.clear()
     state.bump_market_epoch()
     return {
         "restored": restored,
