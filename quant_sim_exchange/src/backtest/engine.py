@@ -25,6 +25,11 @@ from numba import njit
 import numpy as np
 
 from src.analytics.attribution import PerformanceAttribution, compute_attribution_from_equity
+from src.backtest.corporate_actions import (
+    CorporateActionEvent,
+    apply_adj_factors_to_prices,
+    build_backward_adj_factor_series,
+)
 from src.backtest.sandbox import PassiveQueueSimulator, QueueModelConfig, HistoricalTick
 from src.core.fixed_point import (
     CASH_PER_PRICE_TICK,
@@ -91,8 +96,9 @@ class _SandboxedBacktestContext(IsomorphicContext):
         self._in_flight: list[tuple[int, int, Any]] = []
         self._seq: int = 0
 
-        # Private full series hidden inside context; strategy only receives `.copy()` read-only slices
+        # Private full series hidden inside context (both raw unadjusted & backward-adjusted)
         self._priv_px: dict[str, np.ndarray] = {}
+        self._priv_adj_px: dict[str, np.ndarray] = {}
         self._cursor: dict[str, int] = {}
 
         # Double-entry account state (exact int64)
@@ -114,17 +120,20 @@ class _SandboxedBacktestContext(IsomorphicContext):
     def position_available(self, symbol: str) -> int:
         return self.pos_avail.get(symbol, 0)
 
-    def history_last_prices(self, symbol: str, lookback: int) -> np.ndarray:
+    def history_last_prices(
+        self, symbol: str, lookback: int, adjusted: bool = True
+    ) -> np.ndarray:
         if lookback <= 0:
             raise ValueError("lookback must be positive")
         cur = self._cursor.get(symbol, -1)
-        if cur < 0 or symbol not in self._priv_px:
+        store = self._priv_adj_px if (adjusted and symbol in self._priv_adj_px) else self._priv_px
+        if cur < 0 or symbol not in store:
             out = np.empty(0, dtype=np.int64)
             out.flags.writeable = False
             return out
         start = max(0, cur - lookback + 1)
         # `.copy()` detaches `.base` completely so future prices beyond `cur` are unreachable!
-        out = self._priv_px[symbol][start : cur + 1].copy()
+        out = store[symbol][start : cur + 1].copy()
         out.flags.writeable = False
         return out
 
@@ -177,8 +186,8 @@ class FullEventBacktestEngine:
         max_participation_rate: float = 0.25,  # Max 25% of tick volume for Taker fills
         slippage_impact_bps: float = 1.5,      # Square-root impact coefficient in bps
         tick_step: int = 10,
-        lower_limit_tick: int = 80_000,
-        upper_limit_tick: int = 120_000,
+        lower_limit_tick: int | None = None,
+        upper_limit_tick: int | None = None,
     ) -> None:
         self.initial_cash_micro = initial_cash_micro
         self.initial_positions = dict(initial_positions or {})
@@ -197,8 +206,10 @@ class FullEventBacktestEngine:
         cols: dict[str, np.ndarray],
         strategy: IsomorphicStrategy,
         sample_stride: int = 20,
+        corporate_actions: list[CorporateActionEvent] | None = None,
+        use_adjusted_signals: bool = True,
     ) -> tuple[PerformanceAttribution, dict[str, int]]:
-        """Run unmodified `IsomorphicStrategy` over columnar arrays (from DuckDB / Arrow mmap)."""
+        """Run unmodified `IsomorphicStrategy` over columnar arrays with Dual-Track Adjustment."""
         ts_arr = cols["ts_ns"]
         bid_px_arr = cols["bid_px_1"]
         bid_qty_arr = cols["bid_qty_1"]
@@ -213,16 +224,29 @@ class FullEventBacktestEngine:
         if np.any(np.diff(ts_arr) < 0):
             raise ValueError("Backtest timestamps must be strictly non-decreasing")
 
+        actions_sorted = sorted(corporate_actions or [], key=lambda a: a.ex_ts_ns)
+        if "adj_factor_ppm" in cols:
+            adj_factors = cols["adj_factor_ppm"]
+        else:
+            adj_factors = build_backward_adj_factor_series(ts_arr, last_px_arr, actions_sorted)
+        adj_px_arr = (
+            apply_adj_factors_to_prices(last_px_arr, adj_factors)
+            if use_adjusted_signals
+            else last_px_arr
+        )
+
         queue_sim = PassiveQueueSimulator(self.queue_config)
         escrows: dict[int, _BacktestRestingEscrow] = {}
 
         # Double-entry contra & revenue accounts for strict conservation verification!
         equity_contra_cash = -self.initial_cash_micro
+        dividend_contra_cash = 0
         counterparty_net_cash = 0
         fee_revenue_cash = 0
         cum_turnover_micro = 0
         slippage_cost_micro = 0
         total_trades = 0
+        act_cursor = 0
 
         ctx = _SandboxedBacktestContext(
             account_id=1,
@@ -234,6 +258,7 @@ class FullEventBacktestEngine:
         ctx.pos_avail[symbol] = init_pos
         ctx.pos_frozen[symbol] = 0
         ctx._priv_px[symbol] = last_px_arr
+        ctx._priv_adj_px[symbol] = adj_px_arr
 
         max_fee_ppm = self.fee_schedule.max_fee_ppm
         eq_samples: list[int] = []
@@ -275,6 +300,25 @@ class FullEventBacktestEngine:
             iv = int(vol_arr[i])
             htick = HistoricalTick(t_ns, symbol, b_px, b_q, a_px, a_q, l_px, iv)
 
+            # 0. Process ex-dividend / stock-split corporate actions at `ex_ts_ns <= t_ns`!
+            #     Per exchange rule: cancel open unadjusted GTC orders on ex-date, credit cash dividend & bonus shares!
+            while act_cursor < len(actions_sorted) and actions_sorted[act_cursor].ex_ts_ns <= t_ns:
+                act = actions_sorted[act_cursor]
+                act_cursor += 1
+                for open_oid in list(escrows.keys()):
+                    _unfreeze_escrow(open_oid)
+                held_sh = ctx.pos_avail[symbol] + ctx.pos_frozen[symbol]
+                if held_sh > 0:
+                    if act.cash_div_micro_per_share > 0:
+                        div_cash = held_sh * act.cash_div_micro_per_share
+                        ctx.cash_avail += div_cash
+                        dividend_contra_cash -= div_cash
+                    if act.split_num != act.split_den:
+                        new_sh = (held_sh * act.split_num) // act.split_den
+                        bonus_sh = new_sh - held_sh
+                        ctx.pos_avail[symbol] += bonus_sh
+                        avg_cost_tick = max(1, (avg_cost_tick * act.split_den) // act.split_num)
+
             # 1. Process wire-delayed orders arriving at <= t_ns
             while ctx._in_flight and ctx._in_flight[0][0] <= t_ns:
                 arr_ts, _, action_pair = heapq.heappop(ctx._in_flight)
@@ -288,10 +332,12 @@ class FullEventBacktestEngine:
                 cmd: OrderCommand = payload
                 eff_px = cmd.price_tick
                 eff_tif = cmd.tif
+                lo_lim = self.lower_limit_tick if self.lower_limit_tick is not None else (l_px * 80) // 100
+                hi_lim = self.upper_limit_tick if self.upper_limit_tick is not None else (l_px * 120) // 100
                 if cmd.order_type == OrderType.MARKET_5LVL_IOC:
-                    eff_px = self.upper_limit_tick if cmd.side == Side.BUY else self.lower_limit_tick
+                    eff_px = hi_lim if cmd.side == Side.BUY else lo_lim
                     eff_tif = TimeInForce.IOC
-                elif not (self.lower_limit_tick <= eff_px <= self.upper_limit_tick):
+                elif not (lo_lim <= eff_px <= hi_lim):
                     continue
 
                 # Pre-freeze worst-case cash or shares
@@ -340,9 +386,9 @@ class FullEventBacktestEngine:
                             )
                         ) * self.tick_step
                         exec_px = (
-                            min(eff_px, min(self.upper_limit_tick, ref_px + slip_ticks))
+                            min(eff_px, min(hi_lim, ref_px + slip_ticks))
                             if cmd.side == Side.BUY
-                            else max(eff_px, max(self.lower_limit_tick, ref_px - slip_ticks))
+                            else max(eff_px, max(lo_lim, ref_px - slip_ticks))
                         )
                         _, taker_ppm = self.fee_schedule.rates_for_turnover(cum_turnover_micro)
                         notional = calc_notional_micro(exec_px, fill_q)
@@ -452,13 +498,14 @@ class FullEventBacktestEngine:
                 mtm_eq = ctx.cash_avail + ctx.cash_frozen + tot_pos * l_px * CASH_PER_PRICE_TICK
                 eq_samples.append(mtm_eq)
 
-        # Strict Double-Entry Cash Conservation Audit across entire backtest!
+        # Strict Double-Entry Cash Conservation Audit across entire backtest (including dividends)!
         cash_drift = (
             ctx.cash_avail
             + ctx.cash_frozen
             + counterparty_net_cash
             + fee_revenue_cash
             + equity_contra_cash
+            + dividend_contra_cash
         )
         assert cash_drift == 0, f"BACKTEST LEDGER CONSERVATION VIOLATION: drift={cash_drift}"
 

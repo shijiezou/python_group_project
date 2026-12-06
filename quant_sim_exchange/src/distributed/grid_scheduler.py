@@ -243,6 +243,70 @@ class GridSearchSummary:
     backend: str
     elapsed_sec: float
     leaderboard: list[dict[str, Any]]
+    heatmap_2d: dict[str, Any]
+
+
+def build_parameter_heatmap_2d(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate completed grid results into a 2D `(fast_win × slow_win)` Parameter Heatmap
+    and compute Parameter Plateau Stability metrics to diagnose overfitting risk."""
+    if not results:
+        return {"fast_axis": [], "slow_axis": [], "sharpe_matrix": [], "return_matrix": [], "plateau_score_pct": 0.0}
+
+    fast_vals = sorted({int(r["params"]["fast_win"]) for r in results if "fast_win" in r.get("params", {})})
+    slow_vals = sorted({int(r["params"]["slow_win"]) for r in results if "slow_win" in r.get("params", {})})
+    if not fast_vals or not slow_vals:
+        return {"fast_axis": [], "slow_axis": [], "sharpe_matrix": [], "return_matrix": [], "plateau_score_pct": 0.0}
+
+    buckets_sh: dict[tuple[int, int], list[float]] = {}
+    buckets_ret: dict[tuple[int, int], list[float]] = {}
+    for r in results:
+        p = r.get("params", {})
+        if "fast_win" in p and "slow_win" in p:
+            key = (int(p["fast_win"]), int(p["slow_win"]))
+            buckets_sh.setdefault(key, []).append(float(r.get("sharpe_ratio", 0.0)))
+            buckets_ret.setdefault(key, []).append(float(r.get("total_return_pct", 0.0)))
+
+    sharpe_mat: list[list[float | None]] = []
+    return_mat: list[list[float | None]] = []
+    valid_cells: list[float] = []
+
+    for fv in fast_vals:
+        row_sh: list[float | None] = []
+        row_rt: list[float | None] = []
+        for sv in slow_vals:
+            if (fv, sv) in buckets_sh:
+                # Mean Sharpe across secondary params (threshold/qty) reveals true structural plateau
+                mean_s = round(sum(buckets_sh[(fv, sv)]) / len(buckets_sh[(fv, sv)]), 3)
+                mean_r = round(sum(buckets_ret[(fv, sv)]) / len(buckets_ret[(fv, sv)]), 4)
+                row_sh.append(mean_s)
+                row_rt.append(mean_r)
+                valid_cells.append(mean_s)
+            else:
+                row_sh.append(None)
+                row_rt.append(None)
+        sharpe_mat.append(row_sh)
+        return_mat.append(row_rt)
+
+    if valid_cells:
+        max_sh = max(valid_cells)
+        threshold = max_sh * 0.60 if max_sh > 0 else max_sh - abs(max_sh) * 0.25
+        near_peak = sum(1 for v in valid_cells if v >= threshold and v > 0)
+        plateau_pct = round(100.0 * near_peak / len(valid_cells), 1)
+    else:
+        plateau_pct = 0.0
+
+    return {
+        "fast_axis": fast_vals,
+        "slow_axis": slow_vals,
+        "sharpe_matrix": sharpe_mat,
+        "return_matrix": return_mat,
+        "plateau_score_pct": plateau_pct,
+        "diagnosis": (
+            "宽阔参数高原（低过拟合风险）"
+            if plateau_pct >= 35.0
+            else ("中等局部稳健区" if plateau_pct >= 15.0 else "孤立尖峰或弱信号区（警惕过拟合）")
+        ),
+    }
 
 
 def expand_param_grid(grid_spec: dict[str, list[Any]]) -> list[dict[str, Any]]:
@@ -302,7 +366,7 @@ class GridSearchScheduler:
             )
 
             if tasks_to_run:
-                if self.backend == "serial" or self.max_workers == 1:
+                if self.backend == "serial" or (self.max_workers == 1 and self.backend != "ray"):
                     _worker_init_pin_pcore(arrow_str)
                     batch_buf: list[tuple[str, dict[str, Any]]] = []
                     for t_key, p in tasks_to_run:
@@ -317,6 +381,75 @@ class GridSearchScheduler:
                             batch_buf.clear()
                     if batch_buf:
                         store.mark_completed_batch(batch_buf)
+                elif self.backend == "ray":
+                    import ray  # type: ignore
+
+                    if not ray.is_initialized():
+                        ray.init(
+                            num_cpus=max(8, self.max_workers),
+                            object_store_memory=256 * 1024 * 1024,
+                            ignore_reinit_error=True,
+                            include_dashboard=False,
+                            log_to_driver=False,
+                        )
+
+                    @ray.remote(num_cpus=1)
+                    class _RayGridActor:
+                        def __init__(self, ap: str) -> None:
+                            _worker_init_pin_pcore(ap)
+                            self._ap = ap
+
+                        def run_chunk(
+                            self,
+                            ch: list[tuple[str, dict[str, Any]]],
+                            sym: str,
+                            fam: str,
+                        ) -> list[tuple[str, dict[str, Any]]]:
+                            return execute_grid_microbatch(ch, self._ap, sym, fam, 700_000)
+
+                    actors = [_RayGridActor.remote(arrow_str) for _ in range(self.max_workers)]
+                    try:
+                        # Wait for actors to finish JIT + mmap warmup before timing steady-state compute
+                        ray.get([a.run_chunk.remote([], symbol, strategy_family) for a in actors])
+                        t0 = time.perf_counter()
+
+                        mb = max(1, microbatch_size)
+                        chunks = [
+                            tasks_to_run[i : i + mb] for i in range(0, len(tasks_to_run), mb)
+                        ]
+                        it = iter(chunks)
+                        inflight: dict[Any, Any] = {}
+                        for actor in actors:
+                            ch = next(it, None)
+                            if ch is None:
+                                break
+                            store.mark_running([x[0] for x in ch])
+                            ref = actor.run_chunk.remote(ch, symbol, strategy_family)
+                            inflight[ref] = actor
+
+                        while inflight:
+                            done_refs, _ = ray.wait(list(inflight.keys()), num_returns=1)
+                            finished_pairs: list[tuple[str, dict[str, Any]]] = []
+                            for ref in done_refs:
+                                actor = inflight.pop(ref)
+                                pairs = ray.get(ref)
+                                for tk, res in pairs:
+                                    completed[tk] = res
+                                    finished_pairs.append((tk, res))
+                                    newly_done += 1
+                                nxt = next(it, None)
+                                if nxt is not None:
+                                    store.mark_running([x[0] for x in nxt])
+                                    nref = actor.run_chunk.remote(nxt, symbol, strategy_family)
+                                    inflight[nref] = actor
+                            if finished_pairs:
+                                store.mark_completed_batch(finished_pairs)
+                    finally:
+                        for actor in actors:
+                            try:
+                                ray.kill(actor)
+                            except Exception:
+                                pass
                 else:
                     mb = max(1, microbatch_size)
                     chunks = [
@@ -428,6 +561,7 @@ class GridSearchScheduler:
                 backend=self.backend,
                 elapsed_sec=elapsed,
                 leaderboard=ranked,
+                heatmap_2d=build_parameter_heatmap_2d(ranked),
             )
         finally:
             store.close()

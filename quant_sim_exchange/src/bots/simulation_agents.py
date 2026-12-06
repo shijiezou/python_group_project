@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
+import math
 import random
 import time
 from typing import Any
@@ -58,6 +59,75 @@ class BotSettings:
     @property
     def quote_profile(self) -> tuple[int, int, bool]:
         return self.quote_levels, self.quote_qty, self.fixed_quote_qty
+
+
+@dataclass(frozen=True, slots=True)
+class PoissonRegimeSpec:
+    code: str
+    label: str
+    lambda_hz: float
+    spread_pad_ticks: int
+    depth_scale: float
+    burst_prob: float
+
+
+POISSON_REGIMES: tuple[PoissonRegimeSpec, ...] = (
+    PoissonRegimeSpec("OPEN_BURST", "开盘簇拥流", 9.5, 0, 1.15, 0.08),
+    PoissonRegimeSpec("CONTINUOUS_NORMAL", "连续均衡流", 3.5, 0, 1.00, 0.025),
+    PoissonRegimeSpec("LIQUIDITY_DROUGHT", "流动性枯竭", 1.4, 2, 0.35, 0.06),
+    PoissonRegimeSpec("CLOSE_CLUSTER", "尾盘高频簇", 12.0, 1, 0.85, 0.10),
+)
+
+
+class NHPPFlowScheduler:
+    """Non-Homogeneous Poisson Process (`λ(t)`) scheduler modeling order-flow clustering & droughts."""
+
+    def __init__(self, seed: int = 20261206) -> None:
+        self._rng = random.Random(seed ^ 0x5A5A)
+        self.step_count: int = 0
+        self.regime_idx: int = 1  # Start in CONTINUOUS_NORMAL
+        self._steps_remaining_in_regime: int = 24
+        self.last_interarrival_ms: float = 285.0
+
+    @property
+    def current_regime(self) -> PoissonRegimeSpec:
+        return POISSON_REGIMES[self.regime_idx]
+
+    def advance_and_sample_delay(self, speed_multiplier: float = 1.0, poisson_enabled: bool = True) -> float:
+        speed = max(0.25, min(50.0, float(speed_multiplier)))
+        self.step_count += 1
+        if not poisson_enabled:
+            delay = max(0.010, 0.30 / speed)
+            self.last_interarrival_ms = round(delay * 1000.0, 2)
+            return delay
+
+        self._steps_remaining_in_regime -= 1
+        if self._steps_remaining_in_regime <= 0:
+            self.regime_idx = (self.regime_idx + 1) % len(POISSON_REGIMES)
+            base_dur = (18, 32, 14, 20)[self.regime_idx]
+            self._steps_remaining_in_regime = base_dur + self._rng.randint(-4, 6)
+
+        reg = self.current_regime
+        eff_lambda = max(0.2, reg.lambda_hz * speed)
+        u = max(1e-6, 1.0 - self._rng.random())
+        raw_delay = -math.log(u) / eff_lambda
+        clamped = max(0.008, min(1.20, raw_delay))
+        self.last_interarrival_ms = round(clamped * 1000.0, 2)
+        return clamped
+
+    def telemetry(self, speed_multiplier: float, poisson_enabled: bool) -> dict[str, Any]:
+        reg = self.current_regime
+        return {
+            "poisson_mode": poisson_enabled,
+            "speed_multiplier": speed_multiplier,
+            "regime_code": reg.code if poisson_enabled else "UNIFORM_CLOCK",
+            "regime_label": reg.label if poisson_enabled else "均匀节拍流",
+            "lambda_hz": round(reg.lambda_hz * speed_multiplier, 2) if poisson_enabled else round(3.33 * speed_multiplier, 2),
+            "depth_scale": reg.depth_scale if poisson_enabled else 1.0,
+            "spread_pad_ticks": reg.spread_pad_ticks if poisson_enabled else 0,
+            "last_interarrival_ms": self.last_interarrival_ms,
+            "step_count": self.step_count,
+        }
 
 
 DEFAULT_SYMBOLS: tuple[SymbolSpec, ...] = (
@@ -108,6 +178,8 @@ class InventorySkewMarketMakerBot:
         *,
         reference_px_tick: int | None = None,
         allow_cross: bool = False,
+        spread_pad_ticks: int = 0,
+        depth_scale: float = 1.0,
     ) -> None:
         self.cancel_quotes(exchange, ts_ns)
         if reference_px_tick is None:
@@ -122,19 +194,20 @@ class InventorySkewMarketMakerBot:
         skew = max(-6, min(6, inv_lots_delta)) * step
         noise = rng.randint(-1, 1) * step
         reservation_px = ((mid - skew + noise) // step) * step
+        pad = max(0, int(spread_pad_ticks))
         reservation_px = max(
-            self.spec.lower_px_tick + (self.levels + 2) * step,
-            min(self.spec.upper_px_tick - (self.levels + 2) * step, reservation_px),
+            self.spec.lower_px_tick + (self.levels + pad + 2) * step,
+            min(self.spec.upper_px_tick - (self.levels + pad + 2) * step, reservation_px),
         )
 
         order_type = OrderType.LIMIT if allow_cross else OrderType.POST_ONLY
         for lvl in range(1, self.levels + 1):
-            bid_px = reservation_px - lvl * step
-            ask_px = reservation_px + lvl * step
+            bid_px = reservation_px - (lvl + pad) * step
+            ask_px = reservation_px + (lvl + pad) * step
             qty_b = qty_a = self.base_qty
             if not self.fixed_quote_qty:
-                qty_b += (lvl - 1) * 100 + rng.randint(0, 2) * 100
-                qty_a += (lvl - 1) * 100 + rng.randint(0, 2) * 100
+                qty_b = max(100, int(((qty_b + (lvl - 1) * 100 + rng.randint(0, 2) * 100) * depth_scale) // 100) * 100)
+                qty_a = max(100, int(((qty_a + (lvl - 1) * 100 + rng.randint(0, 2) * 100) * depth_scale) // 100) * 100)
 
             b_oid = oid_gen()
             rc_b = exchange.submit_order(
@@ -357,6 +430,7 @@ class MultiAgentExchangeArena:
     def __init__(self, seed: int = 20261206) -> None:
         self.rng = random.Random(seed)
         self.bot_settings = BotSettings()
+        self.flow_scheduler = NHPPFlowScheduler(seed=seed)
         self.exchange = FastClearingExchange(
             maker_fee_ppm=100,
             taker_fee_ppm=250,
@@ -447,18 +521,35 @@ class MultiAgentExchangeArena:
             maker.step(self.exchange, self.next_order_id, self.rng, now_ns)
         self.hub.ingest_from_exchange()
 
-    def step_simulation(self, ts_ns: int | None = None, emit_snapshots: bool = True) -> int:
+    def step_simulation(
+        self,
+        ts_ns: int | None = None,
+        emit_snapshots: bool = True,
+        *,
+        poisson_regime: PoissonRegimeSpec | None = None,
+    ) -> int:
         """Advance one round of multi-agent trading + live isomorphic strategy + market data slicing."""
         now_ns = ts_ns or time.time_ns()
+        pad_ticks = poisson_regime.spread_pad_ticks if poisson_regime is not None else 0
+        d_scale = poisson_regime.depth_scale if poisson_regime is not None else 1.0
+        burst_p = poisson_regime.burst_prob if poisson_regime is not None else 0.03
+
         for mm in self.mm_bots:
-            mm.step(self.exchange, self.next_order_id, self.rng, now_ns)
+            mm.step(
+                self.exchange,
+                self.next_order_id,
+                self.rng,
+                now_ns,
+                spread_pad_ticks=pad_ticks,
+                depth_scale=d_scale,
+            )
         for tb in self.trend_bots:
             tb.step(self.exchange, self.next_order_id, self.rng, now_ns)
         for rb in self.rev_bots:
             rb.step(self.exchange, self.next_order_id, self.rng, now_ns)
 
-        # Occasional spontaneous Poisson shock (~3% probability per step)
-        if self.rng.random() < 0.03:
+        # Spontaneous Poisson shock modulated by current intraday liquidity regime
+        if self.rng.random() < burst_p:
             sid = self.rng.randrange(len(DEFAULT_SYMBOLS))
             s_dir = Side.BUY if self.rng.random() < 0.5 else Side.SELL
             if self.bot_settings.shock_qty:

@@ -230,8 +230,9 @@
     .btn-ghost:not(:disabled):hover, .chip-btn:not(:disabled):hover { background: var(--raised); color: var(--ink); }
     .btn-xs { min-height: 23px; padding: 2px 7px; font-size: 12px; }
     .btn-primary {
-      background: var(--action); color: #fff; border-color: transparent; font-weight: 620;
-      transition: opacity 150ms;
+      background: linear-gradient(180deg, #5e6ad2 0%, #4e5ac0 100%);
+      color: #fff; border-color: rgba(255, 255, 255, .12); font-weight: 620;
+      transition: opacity 150ms ease;
     }
     .btn-primary:not(:disabled):hover { opacity: .88; }
     .btn-primary:not(:disabled):active { opacity: .75; }
@@ -351,6 +352,64 @@
     .kpi-name, .kpi-foot { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .bt-charts-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--gap); margin-bottom: var(--gap); }
     .bt-table tbody tr:hover, .account-panel tbody tr:hover { background: var(--raised); }
+
+    /* Speed & Poisson Flow Bar + Snapshot Manager */
+    .speed-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px 8px;
+      padding: 6px 13px 8px; border-top: 1px solid var(--rule); flex-wrap: wrap;
+    }
+    .speed-pills { display: inline-flex; gap: 4px; align-items: center; }
+    .speed-pill {
+      min-height: 24px; padding: 2px 8px; font-size: 12px; border: 1px solid var(--line);
+      border-radius: 6px; background: transparent; color: var(--muted); transition: opacity 150ms ease;
+    }
+    .speed-pill[aria-pressed="true"] { background: var(--raised); color: var(--ink); border-color: var(--accent); }
+    .snap-save-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; margin-bottom: 8px; }
+    .snap-list { display: grid; gap: 5px; max-height: 156px; overflow: auto; }
+    .snap-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 5px 8px; border: 1px solid var(--rule); border-radius: 6px; background: rgba(255,255,255,.02); font-size: 12px;
+    }
+    .snap-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Synthetic Custom Grid Config & 2D Heatmap */
+    .synth-config-grid {
+      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 12px 13px;
+    }
+    .synth-dataset-bar {
+      grid-column: 1 / -1; display: flex; align-items: flex-end; justify-content: space-between;
+      gap: 8px 12px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); flex-wrap: wrap;
+    }
+    .synth-dataset-left, .synth-dataset-right { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+    .synth-actions-row {
+      grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 4px; flex-wrap: wrap;
+    }
+    .heatmap-panel { margin-bottom: var(--gap); }
+    #paramHeatmapCanvas { height: 228px; cursor: pointer; }
+
+    /* Clearing & Risk Audit Drawer Dialog */
+    .audit-drawer {
+      width: min(680px, calc(100% - 24px)); max-height: calc(100% - 36px);
+      margin: min(7vh, 52px) auto auto; padding: 0;
+      border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--ink);
+    }
+    .audit-drawer::backdrop { background: rgba(0, 0, 0, .70); }
+    .audit-drawer-body { padding: 12px 14px 16px; display: grid; gap: 12px; max-height: calc(86vh - 50px); overflow: auto; }
+    .conservation-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .conservation-lamp {
+      padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius);
+      background: rgba(255, 255, 255, .025); display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .audit-metrics-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .audit-stat-box {
+      padding: 8px 10px; border: 1px solid var(--rule); border-radius: 6px; background: rgba(255, 255, 255, .02);
+    }
+    .audit-stat-box dt { color: var(--muted); font-size: 11px; }
+    .audit-stat-box dd { font-size: 17px; font-weight: 620; margin-top: 2px; }
+    @media (max-width: 860px) {
+      .synth-config-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .audit-metrics-grid, .conservation-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     .cmd-trigger { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
     .search-icon {
       display: inline-block; width: 10px; height: 10px; border: 1px solid currentColor;
@@ -452,7 +511,9 @@
         <h1 id="liveTitle">模拟交易</h1>
         <div class="status-line">
           <span class="tag"><span id="auditDot" class="dot"></span><span id="auditText">待核验</span></span>
+          <span>端到端延迟 <strong id="hudLatLabel" style="color:var(--text-100); font-weight:550;">–</strong></span>
           <span>行情序列 <span id="seqLabel">–</span></span>
+          <button type="button" id="openAuditDrawerBtn" class="btn-ghost btn-xs" onclick="openAuditDrawer()">清算与风控看板</button>
           <button type="button" id="replayConfigBtn" class="btn-ghost btn-xs" aria-expanded="false" aria-controls="replayConfig">历史回放</button>
           <a class="btn-ghost btn-xs mobile-order-link" href="#orderForm">下单</a>
         </div>
@@ -660,7 +721,29 @@
             <button type="button" id="buyShockBtn" class="btn-ghost" onclick="triggerShock('BUY')">买方扫五档</button>
             <button type="button" id="sellShockBtn" class="btn-ghost" onclick="triggerShock('SELL')">卖方扫五档</button>
           </div>
+          <div class="speed-bar" aria-label="回放倍速与泊松订单流">
+            <div class="speed-pills" role="group" aria-label="仿真倍速">
+              <span class="muted">倍速</span>
+              <button type="button" class="speed-pill" data-speed="1" aria-pressed="true" onclick="changeSimSpeed(1)">1x</button>
+              <button type="button" class="speed-pill" data-speed="5" aria-pressed="false" onclick="changeSimSpeed(5)">5x</button>
+              <button type="button" class="speed-pill" data-speed="10" aria-pressed="false" onclick="changeSimSpeed(10)">10x</button>
+              <button type="button" id="poissonModeBtn" class="speed-pill" aria-pressed="true" onclick="togglePoissonFlow()" title="切换非齐次泊松过程订单流聚集与流动性枯竭仿真">泊松流</button>
+            </div>
+            <span id="flowRegimeText" class="muted">连续均衡流</span>
+          </div>
           <p id="auditSummaryText" class="audit-summary muted"></p>
+          <details id="snapshotConfig" class="bot-settings">
+            <summary>盘口与账户快照持久化（Save / Load）</summary>
+            <div>
+              <div class="snap-save-row">
+                <input id="snapLabelInput" class="input" type="text" maxlength="48" placeholder="输入快照名称（如：极端扫盘前现场）" value="盘口状态快照">
+                <button type="button" id="saveSnapBtn" class="btn-ghost" onclick="saveCurrentSnapshot()">保存快照</button>
+              </div>
+              <div id="snapshotList" class="snap-list" aria-label="已保存快照列表">
+                <span class="muted">展开后读取本地 SQLite 快照列表…</span>
+              </div>
+            </div>
+          </details>
           <details id="botConfig" class="bot-settings">
             <summary>机器人参数</summary>
             <form id="botSettingsForm">
@@ -693,7 +776,8 @@
       </header>
       <div class="nav-group bt-mode-nav" role="group" aria-label="回测数据">
         <button id="btHistoryTab" class="nav-btn active" type="button" aria-pressed="true" onclick="switchBacktestMode('history')">历史行情对比</button>
-        <button id="btSyntheticTab" class="nav-btn" type="button" aria-pressed="false" onclick="switchBacktestMode('synthetic')">合成数据寻优</button>
+        <button id="btPortfolioTab" class="nav-btn" type="button" aria-pressed="false" onclick="switchBacktestMode('portfolio')">组合轮动与复权双轨</button>
+        <button id="btSyntheticTab" class="nav-btn" type="button" aria-pressed="false" onclick="switchBacktestMode('synthetic')">合成数据寻优与热力图</button>
       </div>
       <div id="historyBacktest">
         <section class="panel">
@@ -780,17 +864,159 @@
           <p class="muted">区间独立起算，期末持仓按最后已发布收盘价估值。滑点以发单时最近已发布的历史收盘价为基准，正值代表成本，按成交参考金额加权。</p>
         </div>
       </div>
-      <div id="syntheticBacktest" hidden>
-      <header class="page-heading">
-        <p class="muted">000001.SZ 平安银行 · 合成 Level 2 数据 · 2026-12-04</p>
-        <div class="bt-actions">
-          <select id="btFamilySelect" class="select" aria-label="策略类型">
-            <option value="njit_dual_ma_maker">双均线 · 被动挂单</option>
-            <option value="njit_dual_ma_taker">双均线 · 主动吃单</option>
-          </select>
-          <button type="button" id="runGridBtn" class="btn-primary" onclick="triggerGridRun()">运行回测</button>
+      <div id="portfolioBacktest" hidden>
+        <section class="panel" style="margin-bottom:var(--gap);">
+          <header class="panel-header">
+            <h2 class="panel-title">共享资金池多标的动态轮动 · 双轨复权机制</h2>
+            <span class="panel-sub">信号层采用后复权连续价 · 撮合预冻结与清算严格采用真实不复权价</span>
+          </header>
+          <form id="portfolioForm" class="synth-config-grid">
+            <label class="field" style="grid-column: span 2;"><span class="field-label">行情数据源</span>
+              <select id="pfSourceMode" class="select">
+                <option value="demo_ex_dividend">四标的板块轮动仿真（含 300750 10转5派20元 除权跳空检验）</option>
+                <option value="cached_history">本地新浪缓存多标的历史 K 线</option>
+              </select>
+            </label>
+            <label class="field"><span class="field-label">共享初始资金（元）</span>
+              <input id="pfInitCash" class="input" type="number" min="100000" step="100000" value="1000000">
+            </label>
+            <label class="field"><span class="field-label">动量回看窗口（根）</span>
+              <input id="pfLookback" class="input" type="number" min="5" max="120" value="20">
+            </label>
+            <label class="field"><span class="field-label">调仓再平衡周期（根）</span>
+              <input id="pfRebalEvery" class="input" type="number" min="1" max="60" value="5">
+            </label>
+            <label class="field"><span class="field-label">优选持仓标的数 Top-K</span>
+              <select id="pfTopK" class="select">
+                <option value="1">Top 1 集中轮动</option>
+                <option value="2" selected>Top 2 均衡轮动</option>
+                <option value="3">Top 3 分散轮动</option>
+              </select>
+            </label>
+            <div class="synth-actions-row">
+              <label class="bot-fixed" style="color:var(--text-100);">
+                <input id="pfUseAdjFactor" type="checkbox" checked>
+                启用后复权信号双轨制（同屏叠加纯不复权信号对照曲线，检验除权跳空伪信号防护）
+              </label>
+              <div class="button-row">
+                <span id="pfStatus" class="muted" role="status"></span>
+                <button type="submit" id="runPortfolioBtn" class="btn-primary">运行组合轮动回测</button>
+              </div>
+            </div>
+          </form>
+        </section>
+
+        <dl class="kpi-strip">
+          <div class="kpi-card"><dt class="kpi-name">组合净收益率</dt><dd id="pfKpiRet" class="kpi-num">–</dd><dd id="pfKpiBenchFoot" class="kpi-foot">等权基准 –</dd></div>
+          <div class="kpi-card"><dt class="kpi-name">双轨复权增益</dt><dd id="pfKpiAdjDelta" class="kpi-num">–</dd><dd id="pfKpiAdjFoot" class="kpi-foot">对照不复权信号 –</dd></div>
+          <div class="kpi-card"><dt class="kpi-name">组合夏普比率</dt><dd id="pfKpiSharpe" class="kpi-num">–</dd><dd id="pfKpiSortinoFoot" class="kpi-foot">索提诺 –</dd></div>
+          <div class="kpi-card"><dt class="kpi-name">最大回撤</dt><dd id="pfKpiMaxDD" class="kpi-num">–</dd><dd id="pfKpiRebalFoot" class="kpi-foot">调仓 – 次</dd></div>
+          <div class="kpi-card"><dt class="kpi-name">期末总权益（元）</dt><dd id="pfKpiFinalEq" class="kpi-num">–</dd><dd id="pfKpiFeeFoot" class="kpi-foot">手续费 –</dd></div>
+          <div class="kpi-card"><dt class="kpi-name">共享资金池漂移</dt><dd id="pfKpiDrift" class="kpi-num">–</dd><dd id="pfKpiTradesFoot" class="kpi-foot">总成交 – 笔</dd></div>
+        </dl>
+
+        <div class="bt-charts-row">
+          <section class="panel">
+            <header class="panel-header">
+              <h2 class="panel-title">组合净值对比（元）</h2>
+              <span class="panel-sub">紫线：当前双轨设置 · 琥珀虚线：反向复权对照 · 灰线：等权买入持有</span>
+            </header>
+            <div class="chart-wrap"><canvas id="portfolioEquityCanvas" role="img" aria-label="组合净值与双轨对照曲线"></canvas></div>
+          </section>
+          <section class="panel">
+            <header class="panel-header">
+              <h2 class="panel-title">多标的动态仓位权重（%）</h2>
+              <span id="pfWeightLegend" class="panel-sub"></span>
+            </header>
+            <div class="chart-wrap"><canvas id="portfolioWeightsCanvas" role="img" aria-label="多标的动态资金权重曲线"></canvas></div>
+          </section>
         </div>
-      </header>
+
+        <section class="panel bt-table">
+          <header class="panel-header"><h2 class="panel-title">分标的归因与除权分红明细</h2><span id="pfMetaFoot" class="panel-sub"></span></header>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="组合分标的归因表">
+            <table>
+              <thead><tr>
+                <th>标的</th><th class="num-right">期末持仓（股）</th><th class="num-right">期末市值（元）</th>
+                <th class="num-right">轮动成交笔数</th><th class="num-right">累计成交额（元）</th>
+                <th class="num-right">分红入账（元）</th><th class="num-right">终端后复权因子</th>
+                <th class="num-right">净损益贡献（元）</th>
+              </tr></thead>
+              <tbody id="pfBreakdownBody"><tr><td colspan="8" class="empty">点击上方“运行组合轮动回测”查看共享资金池动态调仓归因</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div id="syntheticBacktest" hidden>
+      <section class="panel" style="margin-bottom:var(--gap);">
+        <header class="panel-header">
+          <h2 class="panel-title">通用 Level 2 数据集选择与参数网格设置</h2>
+          <span id="synthDatasetMeta" class="panel-sub">支持任意缓存 L2 切片、自定义步长与二维参数高原诊断</span>
+        </header>
+        <div class="synth-config-grid">
+          <div class="synth-dataset-bar">
+            <div class="synth-dataset-left">
+              <label class="field" style="min-width:250px;"><span class="field-label">当前缓存 L2 数据集（Arrow 零拷贝切片）</span>
+                <select id="btDatasetSelect" class="select"></select>
+              </label>
+              <label class="field"><span class="field-label">策略类型</span>
+                <select id="btFamilySelect" class="select" aria-label="策略类型">
+                  <option value="njit_dual_ma_maker">双均线 · 被动挂单</option>
+                  <option value="njit_dual_ma_taker">双均线 · 主动吃单</option>
+                </select>
+              </label>
+              <label class="field"><span class="field-label">并行调度后端</span>
+                <select id="btBackendSelect" class="select">
+                  <option value="process_mmap">Arrow 零拷贝进程池</option>
+                  <option value="ray">Ray 分布式 Actor</option>
+                </select>
+              </label>
+              <label class="field"><span class="field-label">工作核数</span>
+                <select id="btWorkersSelect" class="select">
+                  <option value="1">1 核</option>
+                  <option value="2">2 核</option>
+                  <option value="4">4 核</option>
+                  <option value="8" selected>8 核</option>
+                </select>
+              </label>
+            </div>
+            <div class="synth-dataset-right">
+              <label class="field"><span class="field-label">新生成标的</span>
+                <select id="genL2Symbol" class="select">
+                  <option value="000001.SZ">000001.SZ 平安银行</option>
+                  <option value="300750.SZ">300750.SZ 宁德时代</option>
+                  <option value="600519.SH">600519.SH 贵州茅台</option>
+                  <option value="510300.SH">510300.SH 沪深300ETF</option>
+                </select>
+              </label>
+              <label class="field"><span class="field-label">Tick 条数</span>
+                <select id="genL2Rows" class="select">
+                  <option value="60000">60,000 条</option>
+                  <option value="120000" selected>120,000 条</option>
+                  <option value="300000">300,000 条</option>
+                  <option value="600000">600,000 条</option>
+                </select>
+              </label>
+              <button type="button" id="genDatasetBtn" class="btn-ghost" onclick="generateNewL2Dataset()">生成并缓存 L2</button>
+            </div>
+          </div>
+
+          <label class="field"><span class="field-label">快线起点</span><input id="gridFastMin" class="input" type="number" min="2" max="150" value="6" oninput="updateGridCountHint()"></label>
+          <label class="field"><span class="field-label">快线终点</span><input id="gridFastMax" class="input" type="number" min="4" max="200" value="30" oninput="updateGridCountHint()"></label>
+          <label class="field"><span class="field-label">快线步长</span><input id="gridFastStep" class="input" type="number" min="1" max="50" value="6" oninput="updateGridCountHint()"></label>
+          <label class="field"><span class="field-label">慢线起点</span><input id="gridSlowMin" class="input" type="number" min="10" max="400" value="35" oninput="updateGridCountHint()"></label>
+          <label class="field"><span class="field-label">慢线终点</span><input id="gridSlowMax" class="input" type="number" min="20" max="600" value="135" oninput="updateGridCountHint()"></label>
+          <label class="field"><span class="field-label">慢线步长</span><input id="gridSlowStep" class="input" type="number" min="2" max="100" value="25" oninput="updateGridCountHint()"></label>
+
+          <div class="synth-actions-row">
+            <span id="gridScalePreview" class="muted">预计有效网格规模：50 组（含 2 组阈值 × 1 组手数）</span>
+            <div class="button-row">
+              <button type="button" id="runGridBtn" class="btn-primary" onclick="triggerGridRun()">运行回测与热力图</button>
+            </div>
+          </div>
+        </div>
+      </section>
       <p id="btStatus" class="bt-status muted" role="status"></p>
       <dl class="kpi-strip">
         <div class="kpi-card"><dt class="kpi-name">区间净收益率</dt><dd id="kpiTotalRet" class="kpi-num">–</dd><dd id="kpiAnnRetFoot" class="kpi-foot">折算年化 –</dd></div>
@@ -810,6 +1036,16 @@
           <div class="chart-wrap"><canvas id="ddCanvas" role="img" aria-label="选中参数的回撤曲线"></canvas></div>
         </section>
       </div>
+      <section class="panel heatmap-panel">
+        <header class="panel-header">
+          <div class="instrument">
+            <h2 class="panel-title">二维参数热力图（快线 Fast × 慢线 Slow 平均夏普分布）</h2>
+            <span id="heatmapPlateauTag" class="panel-sub">–</span>
+          </div>
+          <span id="heatmapHoverMeta" class="panel-sub">悬停或点击色块定位对应参数组合</span>
+        </header>
+        <div class="chart-wrap"><canvas id="paramHeatmapCanvas" role="img" aria-label="快慢均线二维参数夏普热力图"></canvas></div>
+      </section>
       <section class="panel bt-table">
         <header class="panel-header"><h2 class="panel-title">参数排名</h2><span id="gridTimingMeta" class="panel-sub"></span></header>
         <div class="table-wrap" tabindex="0" role="region" aria-label="回测参数排名与指标">
@@ -828,6 +1064,71 @@
     </section>
     <div class="activity-line" aria-label="操作消息"><span id="statusLogText" role="status">正在连接模拟交易所…</span></div>
   </main>
+
+  <dialog id="auditDrawer" class="audit-drawer" aria-label="清算与风控审计看板" onclick="if (event.target === this) closeAuditDrawer()">
+    <header class="panel-header">
+      <div class="instrument">
+        <h2 class="panel-title">清算与风控实时审计看板</h2>
+        <span class="panel-sub">Cython 定点双录总账 · 事前风控 · 端到端纳秒延迟遥测</span>
+      </div>
+      <div class="button-row">
+        <button type="button" id="runLatBenchBtn" class="btn-ghost btn-xs" onclick="runE2ELatencyBenchmark()">运行 40 笔端到端延迟压测</button>
+        <button type="button" class="btn-ghost btn-xs" onclick="refreshAuditDashboard()">刷新</button>
+        <button type="button" class="btn-ghost btn-xs" onclick="closeAuditDrawer()">关闭 <kbd>Esc</kbd></button>
+      </div>
+    </header>
+    <div class="audit-drawer-body">
+      <div class="conservation-strip">
+        <div class="conservation-lamp">
+          <div>
+            <div style="font-weight:600;">全市场资金双录守恒校验</div>
+            <div id="lampCashSub" class="muted">可用 + 冻结 + 手续费归集 == 初始注资总额</div>
+          </div>
+          <span class="tag"><span id="lampCashDot" class="dot dot-green"></span><strong id="lampCashVal" style="color:var(--ink);">误差 = 0 微元</strong></span>
+        </div>
+        <div class="conservation-lamp">
+          <div>
+            <div style="font-weight:600;">全市场证券总持仓守恒校验</div>
+            <div id="lampSecSub" class="muted">各标的可用持仓 + 卖单预冻结 == 托管总股本</div>
+          </div>
+          <span class="tag"><span id="lampSecDot" class="dot dot-green"></span><strong id="lampSecVal" style="color:var(--ink);">误差 = 0 股</strong></span>
+        </div>
+      </div>
+
+      <dl class="audit-metrics-grid">
+        <div class="audit-stat-box"><dt>STP 自成交拦截次数</dt><dd id="audStpCount">0</dd></div>
+        <div class="audit-stat-box"><dt>FOK 原子回滚（含 STP）</dt><dd id="audFokRollback">0</dd></div>
+        <div class="audit-stat-box"><dt>五档市价剩余撤单</dt><dd id="audFiveLvlCancel">0</dd></div>
+        <div class="audit-stat-box"><dt>事前风控拒单（资/券/笼）</dt><dd id="audRejectTotal">0</dd></div>
+      </dl>
+
+      <section class="panel">
+        <header class="panel-header">
+          <h3 class="panel-title" style="margin:0;">在线 API 与 WebSocket 端到端延迟分布（µs · time.perf_counter_ns）</h3>
+          <span id="audLatSamples" class="panel-sub">样本 0 笔</span>
+        </header>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>链路阶段</th><th class="num-right">样本数</th><th class="num-right">Min (µs)</th><th class="num-right">P50 (µs)</th><th class="num-right">P95 (µs)</th><th class="num-right">P99 (µs)</th><th class="num-right">Mean (µs)</th></tr></thead>
+            <tbody id="audLatencyBody"><tr><td colspan="7" class="empty">点击上方“运行 40 笔端到端延迟压测”采集实时 P50 / P95 / P99 指标</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="panel">
+        <header class="panel-header">
+          <h3 class="panel-title" style="margin:0;">全市场买单预冻结资金托管明细</h3>
+          <span id="audFeeTotalMeta" class="panel-sub">交易所累计手续费 – 元</span>
+        </header>
+        <div class="table-wrap" style="max-height:150px;">
+          <table>
+            <thead><tr><th>账户角色</th><th class="num-right">可用资金（元）</th><th class="num-right">挂单预冻结资金（元）</th></tr></thead>
+            <tbody id="audFrozenBody"><tr><td colspan="3" class="empty">当前无挂单预冻结资金</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </dialog>
 
   <dialog id="cmdBackdrop" class="cmd-dialog" aria-label="快捷命令" onclick="if (event.target === this) closeCmdPalette()">
     <div class="cmd-input-row">
@@ -859,6 +1160,13 @@
       { label: "切换标的 · 510300.SH 沪深300ETF", hint: "ETF", run: () => { switchView('live'); selectSymbol('510300.SH'); } },
       { label: "打开工作区 · 盘口交易终端", hint: "视图", run: () => switchView('live') },
       { label: "打开工作区 · 策略回测与寻优", hint: "视图", run: () => switchView('backtest') },
+      { label: "打开工作区 · 组合轮动与复权双轨回测", hint: "多标的组合", run: () => { switchView('backtest'); switchBacktestMode('portfolio'); } },
+      { label: "打开工作区 · 通用 L2 参数网格与二维热力图", hint: "参数寻优", run: () => { switchView('backtest'); switchBacktestMode('synthetic'); } },
+      { label: "打开看板 · 清算守恒与风控实时审计", hint: "风控审计", run: () => openAuditDrawer() },
+      { label: "运行基准 · 40 笔 API + WebSocket 端到端延迟压测", hint: "延迟验收", run: () => { openAuditDrawer(); runE2ELatencyBenchmark(); } },
+      { label: "保存当前盘口与账户状态快照", hint: "持久化", run: () => { switchView('live'); el('snapshotConfig').open = true; saveCurrentSnapshot(); } },
+      { label: "切换仿真倍速 · 10x 高速泊松流", hint: "仿真倍速", run: () => changeSimSpeed(10) },
+      { label: "切换仿真倍速 · 1x 常速流", hint: "仿真倍速", run: () => changeSimSpeed(1) },
       { label: "执行独立全市场双录账本对账", hint: "风控审计", run: () => runAudit() },
       { label: "注入买方五档市价扫盘冲击", hint: "压力测试", run: () => triggerShock('BUY') },
       { label: "注入卖方五档市价砸盘冲击", hint: "压力测试", run: () => triggerShock('SELL') },
@@ -945,17 +1253,25 @@
     function switchBacktestMode(mode) {
       backtestMode = mode;
       const historical = mode === "history";
+      const portfolio = mode === "portfolio";
+      const synthetic = mode === "synthetic";
       setSelection("btHistoryTab", historical);
-      setSelection("btSyntheticTab", !historical);
+      setSelection("btPortfolioTab", portfolio);
+      setSelection("btSyntheticTab", synthetic);
       el("historyBacktest").hidden = !historical;
-      el("syntheticBacktest").hidden = historical;
+      el("portfolioBacktest").hidden = !portfolio;
+      el("syntheticBacktest").hidden = !synthetic;
       if (historical) {
         if (!compareOptions) loadCompareOptions();
         renderHistoryCharts();
-      } else if (!btReport) {
-        loadLeaderboard();
+      } else if (portfolio) {
+        if (!portfolioReport) triggerPortfolioAutoLoad();
+        else drawPortfolioCharts();
       } else {
-        renderBacktestCharts();
+        loadL2Datasets();
+        updateGridCountHint();
+        if (!btReport) loadLeaderboard();
+        else renderBacktestCharts();
       }
     }
 
@@ -1727,10 +2043,12 @@
           REJECTED_INSUFFICIENT_MAX_FREEZE_CASH: "拒单，可用资金不足",
           REJECTED_INSUFFICIENT_POSITION: "拒单，可用持仓不足", REJECTED_INVALID_PARAM: "拒单，委托参数无效"
         };
+        const latSuffix = result.engine_core_us !== undefined ? ` · 撮合内核 ${result.engine_core_us} µs` : "";
         const reply = `${labels[result.status] || result.status} · #${result.order_id}`;
         status("ticketStatus", `${payload.symbol} · ${reply}`, !result.accepted);
-        logStatus(`${payload.symbol} ${payload.side === "BUY" ? "买入" : "卖出"} ${number.format(qty)} 股 · ${reply}`, !result.accepted);
+        logStatus(`${payload.symbol} ${payload.side === "BUY" ? "买入" : "卖出"} ${number.format(qty)} 股 · ${reply}${latSuffix}`, !result.accepted);
         setSnapshot(result.snapshot);
+        refreshLatencyHud();
         await refreshAccount();
       } catch {
         status("ticketStatus", "未收到委托回报，请先查看挂单与成交。", true);
@@ -2218,6 +2536,400 @@
     renderCompareWindows([{ start: "", end: "" }, { start: "", end: "" }]);
 
     let gridBusy = false;
+    let l2DatasetsLoaded = false;
+    let curSimSpeed = 1;
+    let curPoissonMode = true;
+    let portfolioReport = null;
+    let portfolioBusy = false;
+    let hoverHeatmapCell = null;
+
+    // --- 1. Non-Homogeneous Poisson Flow & 1x / 5x / 10x Playback Speed ---
+    function renderSpeedControls(tel) {
+      if (!tel) return;
+      curSimSpeed = Number(tel.speed_multiplier || 1);
+      curPoissonMode = Boolean(tel.poisson_mode);
+      document.querySelectorAll("[data-speed]").forEach(btn => {
+        btn.setAttribute("aria-pressed", String(Number(btn.dataset.speed) === curSimSpeed));
+      });
+      el("poissonModeBtn").setAttribute("aria-pressed", String(curPoissonMode));
+      el("flowRegimeText").textContent = `${tel.regime_label} · λ=${tel.lambda_hz}Hz`;
+    }
+
+    async function syncFlowTelemetry() {
+      try {
+        const tel = await request("/api/sim/speed");
+        renderSpeedControls(tel);
+      } catch {}
+    }
+
+    async function changeSimSpeed(mult) {
+      try {
+        const tel = await request("/api/sim/speed", { speed_multiplier: mult, poisson_mode: curPoissonMode });
+        renderSpeedControls(tel);
+        logStatus(`仿真速率已切换为 ${mult}x · 当前盘口节拍：${tel.regime_label}（λ=${tel.lambda_hz}Hz）。`);
+      } catch (err) {
+        logStatus(err.message, true);
+      }
+    }
+
+    async function togglePoissonFlow() {
+      try {
+        const tel = await request("/api/sim/speed", { speed_multiplier: curSimSpeed, poisson_mode: !curPoissonMode });
+        renderSpeedControls(tel);
+        logStatus(`订单流节拍已切换为：${tel.poisson_mode ? "非齐次泊松聚集/枯竭流" : "均匀时钟节拍流"}。`);
+      } catch (err) {
+        logStatus(err.message, true);
+      }
+    }
+
+    // --- 2. Lossless Exchange Snapshot Persistence (Save / Load) ---
+    async function refreshSnapshotsList() {
+      try {
+        const data = await request("/api/snapshots");
+        const list = data.snapshots || [];
+        const box = el("snapshotList");
+        if (!list.length) {
+          box.innerHTML = '<span class="muted">暂无已保存快照，输入名称后点击“保存快照”。</span>';
+          return;
+        }
+        box.innerHTML = list.map(item => {
+          const tsStr = clock.format(item.created_at * 1000);
+          return `<div class="snap-item">
+            <div class="snap-meta" title="${escapeHtml(item.label)}">
+              <strong style="font-weight:550; color:var(--ink);">${escapeHtml(item.label)}</strong>
+              <span class="muted"> · ${tsStr} · 挂单 ${number.format(item.active_orders)} 笔</span>
+            </div>
+            <div class="button-row" style="gap:4px;">
+              <button type="button" class="btn-ghost btn-xs" onclick="loadSavedSnapshot('${escapeHtml(item.snapshot_id)}')">恢复</button>
+              <button type="button" class="btn-ghost btn-xs" onclick="deleteSavedSnapshot('${escapeHtml(item.snapshot_id)}')">删除</button>
+            </div>
+          </div>`;
+        }).join("");
+      } catch {
+        el("snapshotList").innerHTML = '<span class="muted">读取快照列表失败</span>';
+      }
+    }
+
+    el("snapshotConfig").addEventListener("toggle", () => {
+      if (el("snapshotConfig").open) refreshSnapshotsList();
+    });
+
+    async function saveCurrentSnapshot() {
+      const btn = el("saveSnapBtn");
+      const label = (el("snapLabelInput").value || "手动盘口快照").trim();
+      btn.disabled = true;
+      try {
+        const res = await request("/api/snapshots/save", { label });
+        await refreshSnapshotsList();
+        logStatus(`盘口与账户快照「${res.saved.label}」已持久化（挂单 ${res.saved.active_orders} 笔，压缩体积 ${(res.saved.size_bytes / 1024).toFixed(1)} KB）。`);
+      } catch (err) {
+        logStatus(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function loadSavedSnapshot(snapshotId) {
+      try {
+        const res = await request("/api/snapshots/load", { snapshot_id: snapshotId });
+        await loadSymbols();
+        await selectSymbol(currentSymbol);
+        await Promise.all([refreshAccount(), runAudit(true)]);
+        logStatus(`已恢复快照「${res.restored.label}」· 资金守恒误差 ${res.restored.audit.cash_net_drift} 微元。`);
+      } catch (err) {
+        logStatus(err.message, true);
+      }
+    }
+
+    async function deleteSavedSnapshot(snapshotId) {
+      try {
+        const resp = await fetch(`/api/snapshots/${encodeURIComponent(snapshotId)}`, { method: "DELETE" });
+        if (resp.ok) await refreshSnapshotsList();
+      } catch {}
+    }
+
+    // --- 3. Clearing & Risk Audit Drawer + Online E2E WS Latency Telemetry ---
+    let auditReturnFocus = null;
+
+    async function refreshLatencyHud() {
+      try {
+        const stats = await request("/api/latency/stats");
+        const e2e = stats.e2e_ws_Loop;
+        const gw = stats.gateway_to_hub;
+        if (e2e && e2e.count > 0) {
+          el("hudLatLabel").textContent = `P50 ${e2e.p50_us.toFixed(0)}µs / P99 ${e2e.p99_us.toFixed(0)}µs`;
+        } else if (gw && gw.count > 0) {
+          el("hudLatLabel").textContent = `网关 P50 ${gw.p50_us.toFixed(0)}µs`;
+        }
+      } catch {}
+    }
+
+    function openAuditDrawer() {
+      const dlg = el("auditDrawer");
+      if (!dlg.open) {
+        auditReturnFocus = document.activeElement;
+        dlg.showModal();
+      }
+      refreshAuditDashboard();
+    }
+
+    function closeAuditDrawer() {
+      el("auditDrawer").close();
+      auditReturnFocus?.focus();
+    }
+
+    async function refreshAuditDashboard() {
+      try {
+        const d = await request("/api/audit/dashboard");
+        const cashOk = d.cash_drift_micro === 0;
+        const secOk = d.all_securities_conserved === true;
+
+        el("lampCashDot").className = `dot ${cashOk ? "dot-green" : "dot-red"}`;
+        el("lampCashVal").textContent = `误差 = ${d.cash_drift_micro} 微元`;
+        el("lampSecDot").className = `dot ${secOk ? "dot-green" : "dot-red"}`;
+        el("lampSecVal").textContent = secOk ? "误差 = 0 股" : "存在持仓偏差";
+
+        const rc = d.risk_counters;
+        el("audStpCount").textContent = number.format(rc.stp_intercepts);
+        el("audFokRollback").textContent = `${number.format(rc.fok_rollbacks)}（STP回滚 ${rc.fok_stp_rollbacks}）`;
+        el("audFiveLvlCancel").textContent = number.format(rc.five_lvl_ioc_cancels);
+        const rejSum = rc.rejected_insufficient_cash + rc.rejected_insufficient_pos + rc.rejected_price_band;
+        el("audRejectTotal").textContent = `${number.format(rejSum)}（资${rc.rejected_insufficient_cash}/券${rc.rejected_insufficient_pos}/笼${rc.rejected_price_band}）`;
+        el("audFeeTotalMeta").textContent = `全市场可用现金 ${money.format(d.total_cash_available_cny)} 元 · 累计手续费归集 ${money.format(d.exchange_fee_revenue_cny)} 元`;
+
+        renderLatencyTable(d.latency);
+        renderSpeedControls(d.flow_telemetry);
+
+        const frozenRows = (d.frozen_accounts || []).map(acc => `<tr>
+          <td>${escapeHtml(acc.role)}</td>
+          <td class="num-right">${money.format(acc.cash_available_cny)}</td>
+          <td class="num-right" style="color:var(--ink); font-weight:550;">${money.format(acc.cash_frozen_cny)}</td>
+        </tr>`).join("");
+        el("audFrozenBody").innerHTML = frozenRows || '<tr><td colspan="3" class="empty">当前无买单预冻结托管资金</td></tr>';
+      } catch (err) {
+        logStatus(`读取审计看板失败：${err.message}`, true);
+      }
+    }
+
+    function renderLatencyTable(lat) {
+      if (!lat) return;
+      const stages = [
+        ["1. Cython 事前风控 + 撮合 + 双录清算内核", lat.engine_core],
+        ["2. HTTP 网关接入 -> 撮合 -> 行情中枢切片入环", lat.gateway_to_hub],
+        ["3. 下单发出 -> 风控撮合 -> WebSocket 帧推送端到端", lat.e2e_ws_Loop],
+      ];
+      const totalCnt = lat.e2e_ws_Loop?.count || lat.gateway_to_hub?.count || 0;
+      el("audLatSamples").textContent = `累计采样 ${number.format(totalCnt)} 笔`;
+      if (!lat.engine_core?.count && !lat.e2e_ws_Loop?.count) return;
+      el("audLatencyBody").innerHTML = stages.map(([title, st]) => `<tr>
+        <td style="color:var(--ink); font-weight:500;">${title}</td>
+        <td class="num-right">${number.format(st.count)}</td>
+        <td class="num-right">${st.min_us.toFixed(1)}</td>
+        <td class="num-right" style="color:var(--ink); font-weight:600;">${st.p50_us.toFixed(1)}</td>
+        <td class="num-right">${st.p95_us.toFixed(1)}</td>
+        <td class="num-right" style="color:var(--accent); font-weight:600;">${st.p99_us.toFixed(1)}</td>
+        <td class="num-right">${st.mean_us.toFixed(1)}</td>
+      </tr>`).join("");
+      refreshLatencyHud();
+    }
+
+    async function runE2ELatencyBenchmark() {
+      const btn = el("runLatBenchBtn");
+      btn.disabled = true;
+      btn.textContent = "压测采样中…";
+      try {
+        const res = await request("/api/latency/benchmark", { symbol: currentSymbol, n_orders: 40 });
+        renderLatencyTable(res.summary);
+        await refreshAuditDashboard();
+        const e2e = res.summary.e2e_ws_Loop;
+        logStatus(`端到端延迟验收完成（40 笔）：P50 = ${e2e.p50_us.toFixed(1)} µs · P95 = ${e2e.p95_us.toFixed(1)} µs · P99 = ${e2e.p99_us.toFixed(1)} µs。`);
+      } catch (err) {
+        logStatus(`端到端延迟压测失败：${err.message}`, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "运行 40 笔端到端延迟压测";
+      }
+    }
+
+    // --- 4. Portfolio Shared-Capital Rotation & Dual-Track Adjustment Backtest ---
+    async function triggerPortfolioAutoLoad() {
+      await executePortfolioRun();
+    }
+
+    async function executePortfolioRun(event) {
+      if (event) event.preventDefault();
+      if (portfolioBusy) return;
+      portfolioBusy = true;
+      const btn = el("runPortfolioBtn");
+      btn.disabled = true;
+      btn.textContent = "组合回测中…";
+      status("pfStatus", "正在执行共享资金池动态轮动与双轨复权核验…");
+      try {
+        const srcMode = el("pfSourceMode").value;
+        const payload = {
+          source_mode: srcMode,
+          symbols: ["000001.SZ", "300750.SZ", "600519.SH", "510300.SH"],
+          period: "1d",
+          n_steps: 240,
+          initial_cash_cny: Number(el("pfInitCash").value) || 1000000,
+          lookback_bars: Number(el("pfLookback").value) || 20,
+          rebalance_every_bars: Number(el("pfRebalEvery").value) || 5,
+          top_k: Number(el("pfTopK").value) || 2,
+          use_adj_factor: el("pfUseAdjFactor").checked,
+          compare_unadjusted: true
+        };
+        if (srcMode === "cached_history") {
+          const hist = await request("/api/history");
+          const daily = (hist.series || []).filter(r => r.period === "1d");
+          const useRows = daily.length >= 2 ? daily : (hist.series || []);
+          if (useRows.length < 2) {
+            throw new Error("本地暂无 ≥2 只同周期缓存标的，请先在历史回放中下载或改用内置四标的轮动数据源");
+          }
+          payload.period = useRows[0].period;
+          const samePeriod = useRows.filter(r => r.period === payload.period).slice(0, 4);
+          payload.symbols = samePeriod.map(r => r.symbol);
+          payload.start = samePeriod.map(r => r.start).sort().at(-1);
+          payload.end = samePeriod.map(r => r.end).sort()[0];
+        }
+        portfolioReport = await request("/api/backtest/portfolio/run", payload);
+        status("pfStatus", "");
+        renderPortfolioWorkspace();
+      } catch (err) {
+        status("pfStatus", err.message, true);
+      } finally {
+        portfolioBusy = false;
+        btn.disabled = false;
+        btn.textContent = "运行组合轮动回测";
+      }
+    }
+    el("portfolioForm").addEventListener("submit", executePortfolioRun);
+
+    function renderPortfolioWorkspace() {
+      if (!portfolioReport) return;
+      const attr = portfolioReport.attribution;
+      const dual = portfolioReport.dual_track_comparison;
+
+      const retEl = el("pfKpiRet");
+      retEl.textContent = `${attr.total_return_pct > 0 ? "+" : ""}${attr.total_return_pct.toFixed(2)}%`;
+      retEl.className = `kpi-num ${polarity(attr.total_return_pct)}`;
+      el("pfKpiBenchFoot").textContent = `等权基准 ${portfolioReport.benchmark_total_return_pct > 0 ? "+" : ""}${portfolioReport.benchmark_total_return_pct.toFixed(2)}%（超额 ${portfolioReport.excess_return_pct > 0 ? "+" : ""}${portfolioReport.excess_return_pct.toFixed(2)}%）`;
+
+      if (dual) {
+        const diff = attr.total_return_pct - dual.counterpart_total_return_pct;
+        const dEl = el("pfKpiAdjDelta");
+        dEl.textContent = `${diff > 0 ? "+" : ""}${diff.toFixed(2)}%`;
+        dEl.className = `kpi-num ${polarity(diff)}`;
+        el("pfKpiAdjFoot").textContent = `${dual.counterpart_use_adj_factor ? "后复权" : "纯不复权"}对照收益 ${dual.counterpart_total_return_pct.toFixed(2)}%`;
+      }
+
+      el("pfKpiSharpe").textContent = attr.sharpe_ratio.toFixed(3);
+      el("pfKpiSortinoFoot").textContent = `索提诺 ${attr.sortino_ratio.toFixed(2)} · 卡尔玛 ${attr.calmar_ratio.toFixed(2)}`;
+      el("pfKpiMaxDD").textContent = `-${attr.max_drawdown_pct.toFixed(2)}%`;
+      el("pfKpiRebalFoot").textContent = `动态调仓 ${portfolioReport.rebalance_count} 次 · ${portfolioReport.steps} 步`;
+      el("pfKpiFinalEq").textContent = money.format(attr.final_equity_cny);
+      el("pfKpiFeeFoot").textContent = `手续费 ${money.format(attr.commission_cost_cny)} · 滑点 ${money.format(attr.slippage_cost_cny)}`;
+      el("pfKpiDrift").textContent = `${portfolioReport.cash_drift_micro}`;
+      el("pfKpiTradesFoot").textContent = `总成交 ${attr.total_trades} 笔 · 严格双录守恒`;
+
+      el("pfMetaFoot").textContent = `${portfolioReport.use_adj_factor ? "当前信号轨：后复权连续价" : "当前信号轨：未复权原始价"} · 清算轨：不复权真实成交价`;
+      el("pfBreakdownBody").innerHTML = (portfolioReport.per_symbol_breakdown || []).map(row => `<tr>
+        <td style="color:var(--ink); font-weight:550;">${escapeHtml(row.name)} <span class="muted">${row.symbol}</span></td>
+        <td class="num-right">${number.format(row.ending_shares)}</td>
+        <td class="num-right">${money.format(row.ending_value_cny)}</td>
+        <td class="num-right">${number.format(row.trades)}</td>
+        <td class="num-right">${money.format(row.turnover_cny)}</td>
+        <td class="num-right">${money.format(row.dividends_cny)}</td>
+        <td class="num-right">${row.final_adj_factor.toFixed(4)}x</td>
+        <td class="num-right ${polarity(row.net_pnl_contrib_cny)}">${row.net_pnl_contrib_cny > 0 ? "+" : ""}${money.format(row.net_pnl_contrib_cny)}</td>
+      </tr>`).join("");
+
+      drawPortfolioCharts();
+    }
+
+    function drawPortfolioCharts() {
+      if (!portfolioReport) return;
+      const eqSeries = [
+        { curve: portfolioReport.benchmark_equal_weight_curve_cny, compareColor: "rgba(255,255,255,0.34)", compareDash: [3, 3] },
+      ];
+      if (portfolioReport.dual_track_comparison?.counterpart_equity_curve) {
+        eqSeries.push({
+          curve: portfolioReport.dual_track_comparison.counterpart_equity_curve,
+          compareColor: "#e6ba70",
+          compareDash: [6, 3],
+        });
+      }
+      eqSeries.push({
+        curve: portfolioReport.attribution.equity_curve,
+        compareColor: "#a6aaf2",
+        compareDash: [],
+      });
+      drawPrecisionLineChart("portfolioEquityCanvas", eqSeries, "curve", null, false);
+
+      const syms = portfolioReport.symbols || [];
+      const wSeries = syms.map((sym, idx) => ({
+        w: portfolioReport.weights_timeline_pct?.[sym] || [],
+        compareColor: compareSeriesColors[idx % compareSeriesColors.length],
+        compareDash: [],
+      }));
+      el("pfWeightLegend").textContent = syms.map((s, i) => `${portfolioReport.names?.[s] || s}`).join(" · ");
+      drawPrecisionLineChart("portfolioWeightsCanvas", wSeries, "w", null, false);
+    }
+
+    // --- 5. Generalized L2 Datasets & 2D Parameter Heatmap ---
+    async function loadL2Datasets(forceRefresh = false) {
+      if (l2DatasetsLoaded && !forceRefresh) return;
+      try {
+        const data = await request("/api/datasets/l2");
+        const sel = el("btDatasetSelect");
+        const prev = sel.value;
+        sel.innerHTML = (data.datasets || []).map(d =>
+          `<option value="${escapeHtml(d.dataset_id)}">${escapeHtml(d.name)} (${d.symbol}) · ${number.format(d.rows)} Ticks · ${d.size_mb} MB</option>`
+        ).join("");
+        if (prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+        l2DatasetsLoaded = true;
+      } catch {}
+    }
+
+    async function generateNewL2Dataset() {
+      const btn = el("genDatasetBtn");
+      const sym = el("genL2Symbol").value;
+      const rows = Number(el("genL2Rows").value) || 120000;
+      btn.disabled = true;
+      btn.textContent = "生成中…";
+      status("btStatus", `正在使用 Numba 生成并物化 ${sym} (${number.format(rows)} 条 L2 Tick) Arrow 零拷贝切片…`);
+      try {
+        const res = await request("/api/datasets/l2/generate", { symbol: sym, n_rows: rows });
+        await loadL2Datasets(true);
+        el("btDatasetSelect").value = res.created.dataset_id;
+        status("btStatus", `已生成数据集 ${res.created.dataset_id}（${number.format(res.created.rows)} 条，${res.created.size_mb} MB），点击“运行回测与热力图”即可寻优。`);
+      } catch (err) {
+        status("btStatus", err.message, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "生成并缓存 L2";
+      }
+    }
+
+    function readCustomGridSpec() {
+      const fMin = Math.max(2, Number(el("gridFastMin").value) || 6);
+      const fMax = Math.max(fMin, Number(el("gridFastMax").value) || 30);
+      const fStep = Math.max(1, Number(el("gridFastStep").value) || 6);
+      const sMin = Math.max(5, Number(el("gridSlowMin").value) || 35);
+      const sMax = Math.max(sMin, Number(el("gridSlowMax").value) || 135);
+      const sStep = Math.max(1, Number(el("gridSlowStep").value) || 25);
+      let validPairs = 0;
+      for (let f = fMin; f <= fMax; f += fStep) {
+        for (let s = sMin; s <= sMax; s += sStep) {
+          if (f < s) validPairs++;
+        }
+      }
+      return { fMin, fMax, fStep, sMin, sMax, sStep, totalCombos: validPairs * 2 };
+    }
+
+    function updateGridCountHint() {
+      const sp = readCustomGridSpec();
+      el("gridScalePreview").textContent = `预计有效参数网格：${sp.totalCombos} 组（Fast×Slow 有效对 ${sp.totalCombos / 2} 格 × 2 组阈值）`;
+    }
 
     async function loadLeaderboard() {
       await runGridRequest(false);
@@ -2233,24 +2945,45 @@
       const button = el("runGridBtn");
       const family = el("btFamilySelect");
       button.disabled = family.disabled = true;
-      button.textContent = rerun ? "正在回测…" : "正在加载…";
+      button.textContent = rerun ? "正在寻优…" : "正在加载…";
       renderBacktestCharts();
-      status("btStatus", rerun ? "正在计算参数网格与前十组压力测试…" : "正在读取回测结果…");
+      const sp = readCustomGridSpec();
+      const backend = el("btBackendSelect").value;
+      const workers = Number(el("btWorkersSelect").value) || 8;
+      const datasetId = el("btDatasetSelect").value || null;
+      status("btStatus", rerun ? `正在通过 ${backend === "ray" ? "Ray Actor 集群" : "Arrow 零拷贝进程池"} (${workers} 核) 搜索 ${sp.totalCombos} 组参数并生成二维热力图…` : "正在读取回测结果…");
       try {
         btReport = rerun
-          ? await request("/api/backtest/run_grid", { symbol: "000001.SZ", strategy_family: family.value, max_workers: 6 })
+          ? await request("/api/backtest/run_grid", {
+              dataset_id: datasetId,
+              symbol: "000001.SZ",
+              strategy_family: family.value,
+              backend,
+              max_workers: workers,
+              fast_min: sp.fMin,
+              fast_max: sp.fMax,
+              fast_step: sp.fStep,
+              slow_min: sp.sMin,
+              slow_max: sp.sMax,
+              slow_step: sp.sStep,
+              thresholds: [100, 200],
+              order_qtys: [200]
+            })
           : await request("/api/backtest/leaderboard");
         selectedBtIdx = 0;
         family.value = btReport.strategy_family;
+        if (btReport.dataset_id && [...el("btDatasetSelect").options].some(o => o.value === btReport.dataset_id)) {
+          el("btDatasetSelect").value = btReport.dataset_id;
+        }
         status("btStatus", "");
         renderBacktestWorkspace();
-      } catch {
-        status("btStatus", btReport ? "回测失败，页面仍显示上一次结果。" : "回测结果加载失败，可重新运行。", true);
+      } catch (err) {
+        status("btStatus", btReport ? `回测失败（${err.message}），页面仍显示上次结果。` : `回测加载失败：${err.message}`, true);
         if (!btReport) el("leaderboardBody").innerHTML = '<tr><td colspan="11" class="empty">回测结果暂不可用</td></tr>';
       } finally {
         gridBusy = false;
         button.disabled = family.disabled = false;
-        button.textContent = "运行回测";
+        button.textContent = "运行回测与热力图";
         renderBacktestCharts();
       }
     }
@@ -2265,8 +2998,10 @@
     function renderBacktestWorkspace() {
       if (!btReport) return;
       const list = btReport.leaderboard || [];
+      const dsMeta = btReport.dataset_rows ? ` · 数据集 ${btReport.dataset_id} (${number.format(btReport.dataset_rows)} Ticks)` : "";
+      const beName = btReport.backend === "ray" ? "Ray" : "Arrow-mmap";
       document.getElementById("gridTimingMeta").textContent =
-        `标的 ${btReport.symbol} · 共 ${btReport.total_tasks} 组超参数 (断点恢复 ${btReport.resumed_from_checkpoint} / 新算 ${btReport.newly_executed}) · ${btReport.workers_used} 进程耗时 ${btReport.elapsed_sec}s`;
+        `标的 ${btReport.symbol}${dsMeta} · 共 ${btReport.total_tasks} 组超参数 (恢复 ${btReport.resumed_from_checkpoint} / 新算 ${btReport.newly_executed}) · ${beName} ${btReport.workers_used} 核耗时 ${btReport.elapsed_sec}s`;
 
       if (!list.length) {
         el("leaderboardBody").innerHTML = '<tr><td colspan="11" class="empty">没有可展示的回测结果</td></tr>';
@@ -2339,7 +3074,146 @@
       el("ddHoverLabel").textContent = hasCurve ? `#${selectedBtIdx + 1}` : "";
       drawPrecisionLineChart("equityCanvas", hasCurve ? [...context, selected] : context, "equity_curve", selected);
       drawPrecisionLineChart("ddCanvas", selected?.drawdown_curve_pct?.length > 1 ? [selected] : [], "drawdown_curve_pct", selected, true);
+      drawParameterHeatmap();
     }
+
+    let heatmapGeometry = null;
+
+    function drawParameterHeatmap() {
+      const canvas = el("paramHeatmapCanvas");
+      if (!canvas) return;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width < 20) return;
+      const dpr = window.devicePixelRatio || 1;
+      const W = rect.width, H = rect.height;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      const hm = btReport?.heatmap_2d;
+      const fontStack = getComputedStyle(document.body).fontFamily;
+      ctx.font = `11px ${fontStack}`;
+
+      if (!hm || !hm.fast_axis?.length || !hm.slow_axis?.length) {
+        ctx.fillStyle = "#a2a2ab";
+        ctx.textAlign = "center";
+        ctx.fillText(gridBusy ? "正在生成二维参数热力图…" : "暂无二维参数网格数据", W / 2, H / 2);
+        el("heatmapPlateauTag").textContent = "–";
+        heatmapGeometry = null;
+        return;
+      }
+
+      el("heatmapPlateauTag").textContent = `高原稳健度 ${hm.plateau_score_pct}% · ${hm.diagnosis || ""}`;
+
+      const fAxis = hm.fast_axis;
+      const sAxis = hm.slow_axis;
+      const mat = hm.sharpe_matrix;
+      const flat = mat.flat().filter(v => v !== null && v !== undefined);
+      const minS = flat.length ? Math.min(...flat) : -1;
+      const maxS = flat.length ? Math.max(...flat) : 1;
+      const span = Math.max(1e-6, maxS - minS);
+
+      const padL = 64, padR = 18, padT = 12, padB = 28;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const cellW = plotW / sAxis.length;
+      const cellH = plotH / fAxis.length;
+      heatmapGeometry = { padL, padT, cellW, cellH, fAxis, sAxis, mat, retMat: hm.return_matrix };
+
+      const selParams = btReport?.leaderboard?.[selectedBtIdx]?.params;
+
+      for (let r = 0; r < fAxis.length; r++) {
+        const y = padT + r * cellH;
+        ctx.fillStyle = "#a2a2ab";
+        ctx.textAlign = "right";
+        ctx.fillText(`F=${fAxis[r]}`, padL - 8, y + cellH / 2 + 3.5);
+
+        for (let c = 0; c < sAxis.length; c++) {
+          const x = padL + c * cellW;
+          const val = mat[r][c];
+          if (val === null || val === undefined) {
+            ctx.fillStyle = "rgba(255,255,255,0.02)";
+            ctx.fillRect(x + 1, y + 1, Math.max(1, cellW - 2), Math.max(1, cellH - 2));
+            continue;
+          }
+          const norm = Math.max(0, Math.min(1, (val - minS) / span));
+          // Linear dark restrained color ramp: slate (#202431) -> indigo (#4e5ac0) -> mint plateau (#58b993)
+          let cr, cg, cb;
+          if (norm < 0.55) {
+            const t = norm / 0.55;
+            cr = Math.round(32 + t * (78 - 32));
+            cg = Math.round(36 + t * (90 - 36));
+            cb = Math.round(49 + t * (192 - 49));
+          } else {
+            const t = (norm - 0.55) / 0.45;
+            cr = Math.round(78 + t * (88 - 78));
+            cg = Math.round(90 + t * (185 - 90));
+            cb = Math.round(192 + t * (147 - 192));
+          }
+          ctx.fillStyle = `rgba(${cr},${cg},${cb},0.82)`;
+          ctx.fillRect(x + 1, y + 1, Math.max(1, cellW - 2), Math.max(1, cellH - 2));
+
+          const isSelectedCell = selParams && selParams.fast_win === fAxis[r] && selParams.slow_win === sAxis[c];
+          const isHovered = hoverHeatmapCell && hoverHeatmapCell.r === r && hoverHeatmapCell.c === c;
+          if (isSelectedCell || isHovered) {
+            ctx.strokeStyle = isSelectedCell ? "#f0eff2" : "rgba(255,255,255,0.55)";
+            ctx.lineWidth = isSelectedCell ? 1.6 : 1;
+            ctx.strokeRect(x + 1.5, y + 1.5, Math.max(1, cellW - 3), Math.max(1, cellH - 3));
+          }
+
+          if (cellW >= 38 && cellH >= 18) {
+            ctx.fillStyle = norm > 0.42 ? "#f0eff2" : "#c4c4cb";
+            ctx.textAlign = "center";
+            ctx.fillText(val.toFixed(2), x + cellW / 2, y + cellH / 2 + 3.5);
+          }
+        }
+      }
+
+      ctx.fillStyle = "#a2a2ab";
+      ctx.textAlign = "center";
+      for (let c = 0; c < sAxis.length; c++) {
+        if (sAxis.length <= 12 || c % 2 === 0) {
+          ctx.fillText(`S=${sAxis[c]}`, padL + (c + 0.5) * cellW, H - 8);
+        }
+      }
+    }
+
+    (function bindHeatmapEvents() {
+      const canvas = el("paramHeatmapCanvas");
+      if (!canvas) return;
+      canvas.addEventListener("pointermove", e => {
+        if (!heatmapGeometry) return;
+        const rect = canvas.getBoundingClientRect();
+        const x = e.clientX - rect.left, y = e.clientY - rect.top;
+        const c = Math.floor((x - heatmapGeometry.padL) / heatmapGeometry.cellW);
+        const r = Math.floor((y - heatmapGeometry.padT) / heatmapGeometry.cellH);
+        if (r >= 0 && r < heatmapGeometry.fAxis.length && c >= 0 && c < heatmapGeometry.sAxis.length) {
+          const val = heatmapGeometry.mat[r][c];
+          const retVal = heatmapGeometry.retMat?.[r]?.[c];
+          hoverHeatmapCell = { r, c };
+          if (val !== null && val !== undefined) {
+            el("heatmapHoverMeta").textContent =
+              `快线 F=${heatmapGeometry.fAxis[r]} · 慢线 S=${heatmapGeometry.sAxis[c]} · 平均夏普 ${val.toFixed(3)} · 平均收益 ${retVal > 0 ? "+" : ""}${retVal.toFixed(3)}%`;
+          } else {
+            el("heatmapHoverMeta").textContent = `F=${heatmapGeometry.fAxis[r]} >= S=${heatmapGeometry.sAxis[c]}（无效约束区）`;
+          }
+          drawParameterHeatmap();
+        }
+      });
+      canvas.addEventListener("pointerleave", () => {
+        hoverHeatmapCell = null;
+        el("heatmapHoverMeta").textContent = "悬停或点击色块定位对应参数组合";
+        drawParameterHeatmap();
+      });
+      canvas.addEventListener("click", () => {
+        if (!heatmapGeometry || !hoverHeatmapCell || !btReport?.leaderboard) return;
+        const fv = heatmapGeometry.fAxis[hoverHeatmapCell.r];
+        const sv = heatmapGeometry.sAxis[hoverHeatmapCell.c];
+        const matchIdx = btReport.leaderboard.findIndex(item => item.params.fast_win === fv && item.params.slow_win === sv);
+        if (matchIdx >= 0) selectBtRow(matchIdx);
+      });
+    })();
 
     function drawPrecisionLineChart(canvasId, seriesList, field, activeItem, isDrawdown) {
       const canvas = document.getElementById(canvasId);
@@ -2432,10 +3306,11 @@
     async function bootstrap() {
       const loaded = await loadSymbols();
       if (loaded) await selectSymbol(currentSymbol);
-      await Promise.all([refreshAccount(), runAudit(true)]);
+      await Promise.all([refreshAccount(), runAudit(true), syncFlowTelemetry(), refreshLatencyHud()]);
       if (loaded && el("auditText").textContent !== "核验失败") logStatus("模拟交易终端已就绪。");
       connectWS();
       setInterval(refreshAccount, 2000);
+      setInterval(syncFlowTelemetry, 4000);
       setInterval(async () => {
         const wasEmpty = !symbolsMeta.length;
         if (await loadSymbols() && wasEmpty) await selectSymbol(currentSymbol);
@@ -2445,6 +3320,7 @@
     window.addEventListener("resize", () => {
       if (document.getElementById("viewLive").classList.contains("active")) drawKlines();
       else if (backtestMode === "history") renderHistoryCharts();
+      else if (backtestMode === "portfolio") drawPortfolioCharts();
       else renderBacktestCharts();
     });
 

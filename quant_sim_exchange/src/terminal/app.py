@@ -6,6 +6,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import date
+import json
 import logging
 from pathlib import Path
 import time
@@ -14,21 +15,40 @@ from typing import Annotated, Any, Literal
 from anyio import CancelScope
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+import numpy as np
+import pyarrow as pa
+import pyarrow.ipc as pa_ipc
 from pydantic import BaseModel, Field
 
+from src.analytics.latency_tracker import EndToEndLatencyTracker
+from src.backtest.corporate_actions import CorporateActionEvent
 from src.backtest.historical_comparison import available_strategies, compare_history, compare_shock_history
+from src.backtest.portfolio_engine import (
+    AlignedMultiSymbolSeries,
+    generate_demo_multisymbol_series,
+    run_shared_pool_portfolio_backtest,
+)
 from src.bots.historical_replay import HistoricalReplayArena, load_local_strategy
-from src.bots.simulation_agents import BotSettings, MAX_BOT_ORDER_QTY, MAX_QUOTE_LEVELS, MultiAgentExchangeArena
+from src.bots.simulation_agents import (
+    DEFAULT_SYMBOLS,
+    MAX_BOT_ORDER_QTY,
+    MAX_QUOTE_LEVELS,
+    BotSettings,
+    MultiAgentExchangeArena,
+)
 from src.core.fixed_point import CASH_SCALE, PRICE_SCALE, price_from_str
 from src.core.models import OrderType, Side, STPMode, TimeInForce
 from src.distributed.grid_scheduler import GridSearchScheduler, expand_param_grid
 from src.market_data.history import MAX_SYMBOLS, SOURCE, HistoryStore
 from src.storage.parquet_store import ParquetTickStore
+from src.storage.snapshot_store import ExchangeSnapshotStore
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = PROJECT_ROOT / "data"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 logger = logging.getLogger(__name__)
+
+SYMBOL_SPEC_MAP = {sp.symbol: sp for sp in DEFAULT_SYMBOLS}
 
 
 class OrderRequestModel(BaseModel):
@@ -67,10 +87,68 @@ class BotSettingsModel(BaseModel):
     fixed_quote_qty: bool = True
 
 
+class SimSpeedRequestModel(BaseModel):
+    speed_multiplier: float = Field(default=1.0, ge=0.5, le=20.0)
+    poisson_mode: bool = True
+
+
+class SnapshotSaveModel(BaseModel):
+    label: str = Field(default="手动盘口快照", min_length=1, max_length=64)
+
+
+class SnapshotLoadModel(BaseModel):
+    snapshot_id: str = Field(min_length=1, max_length=128)
+
+
+class LatencyReportModel(BaseModel):
+    e2e_duration_ns: int = Field(gt=0)
+
+
+class LatencyBenchmarkModel(BaseModel):
+    symbol: str = Field(default="000001.SZ")
+    n_orders: int = Field(default=40, ge=5, le=500)
+
+
+class L2DatasetGenerateModel(BaseModel):
+    symbol: str = Field(default="000001.SZ")
+    n_rows: int = Field(default=120_000, ge=10_000, le=2_500_000)
+    trade_date: str = Field(default="2026-12-05")
+    seed: int = Field(default=2026)
+
+
 class GridRunRequestModel(BaseModel):
+    dataset_id: str | None = None
     symbol: str = Field(default="000001.SZ")
     strategy_family: str = Field(default="njit_dual_ma_maker")
     max_workers: int = Field(default=8, ge=1, le=16)
+    backend: Literal["process_mmap", "ray", "serial"] = "process_mmap"
+    fast_min: int | None = Field(default=None, ge=2, le=200)
+    fast_max: int | None = Field(default=None, ge=3, le=300)
+    fast_step: int | None = Field(default=None, ge=1, le=100)
+    slow_min: int | None = Field(default=None, ge=5, le=500)
+    slow_max: int | None = Field(default=None, ge=10, le=800)
+    slow_step: int | None = Field(default=None, ge=1, le=200)
+    thresholds: list[int] | None = None
+    order_qtys: list[int] | None = None
+
+
+class PortfolioRunRequestModel(BaseModel):
+    source_mode: Literal["demo_ex_dividend", "cached_history"] = "demo_ex_dividend"
+    symbols: list[str] = Field(
+        default_factory=lambda: ["000001.SZ", "300750.SZ", "600519.SH", "510300.SH"],
+        min_length=2,
+        max_length=MAX_SYMBOLS,
+    )
+    period: Literal["5m", "15m", "30m", "60m", "1d"] = "1d"
+    start: date | None = None
+    end: date | None = None
+    n_steps: int = Field(default=240, ge=40, le=2000)
+    initial_cash_cny: float = Field(default=1_000_000.0, ge=50_000.0, le=1_000_000_000.0)
+    lookback_bars: int = Field(default=20, ge=3, le=240)
+    rebalance_every_bars: int = Field(default=5, ge=1, le=120)
+    top_k: int = Field(default=2, ge=1, le=8)
+    use_adj_factor: bool = True
+    compare_unadjusted: bool = True
 
 
 class HistoryRequestModel(BaseModel):
@@ -107,6 +185,12 @@ class ShockComparisonModel(BacktestUniverseModel):
     strengths: list[ShockQty] = Field(min_length=2, max_length=4)
 
 
+def _arrow_row_count(arrow_path: Path) -> int:
+    with pa.memory_map(str(arrow_path), "r") as mmap:
+        reader = pa_ipc.open_file(mmap)
+        return sum(reader.get_batch(i).num_rows for i in range(reader.num_record_batches))
+
+
 class ExchangeAppState:
     def __init__(self) -> None:
         self.demo_arena = MultiAgentExchangeArena(seed=20261206)
@@ -117,9 +201,11 @@ class ExchangeAppState:
         self.market_id = 0
         self.market_changed = asyncio.Event()
         self.sim_running: bool = True
+        self.sim_speed: float = 1.0
+        self.poisson_mode: bool = True
         self.sim_task: asyncio.Task[None] | None = None
         self.cached_grid_report: dict[str, Any] | None = None
-        self._arrow_slice_path: Path | None = None
+        self.latency_tracker = EndToEndLatencyTracker(window_size=4096)
 
     @property
     def arena(self) -> MultiAgentExchangeArena | HistoricalReplayArena:
@@ -128,6 +214,11 @@ class ExchangeAppState:
     def switch_replay(self, arena: HistoricalReplayArena | None) -> None:
         self.replay = arena
         self.replay_running = False
+        self.market_id += 1
+        self.market_changed.set()
+        self.market_changed = asyncio.Event()
+
+    def bump_market_epoch(self) -> None:
         self.market_id += 1
         self.market_changed.set()
         self.market_changed = asyncio.Event()
@@ -141,15 +232,20 @@ class ExchangeAppState:
             replay["running"] = self.replay_running and not replay["finished"]
             replay["seconds_per_bar"] = self.replay_rate
         return {
-            "market_id": self.market_id, "sim_running": replay["running"] if replay else self.sim_running,
-            "replay": replay, "bot_settings": asdict(self.arena.bot_settings),
+            "market_id": self.market_id,
+            "sim_running": replay["running"] if replay else self.sim_running,
+            "replay": replay,
+            "bot_settings": asdict(self.arena.bot_settings),
         }
 
+    def cache_dir(self) -> Path:
+        d = DATA_DIR / "cache"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
     def ensure_demo_backtest_data(self) -> Path:
-        if self._arrow_slice_path is not None and self._arrow_slice_path.exists():
-            return self._arrow_slice_path
         pq_dir = DATA_DIR / "terminal_parquet"
-        arrow_path = DATA_DIR / "cache" / "terminal_000001_SZ.arrow"
+        arrow_path = self.cache_dir() / "terminal_000001_SZ.arrow"
         store = ParquetTickStore(pq_dir)
         if not arrow_path.exists():
             store.generate_and_store_synthetic(
@@ -161,54 +257,147 @@ class ExchangeAppState:
                 seed=2026,
             )
             store.materialize_arrow_mmap_slice(arrow_path, symbol="000001.SZ")
-        self._arrow_slice_path = arrow_path
         return arrow_path
+
+    def list_l2_datasets(self) -> list[dict[str, Any]]:
+        self.ensure_demo_backtest_data()
+        items: list[dict[str, Any]] = []
+        for p in sorted(self.cache_dir().glob("*.arrow")):
+            stem = p.stem
+            # Infer symbol from filename convention (`terminal_000001_SZ` or `l2_300750_SZ_200000`)
+            inferred_sym = "000001.SZ"
+            for sym in SYMBOL_SPEC_MAP:
+                safe_sym = sym.replace(".", "_")
+                if safe_sym in stem:
+                    inferred_sym = sym
+                    break
+            spec = SYMBOL_SPEC_MAP.get(inferred_sym)
+            try:
+                rows = _arrow_row_count(p)
+            except Exception:
+                continue
+            items.append(
+                {
+                    "dataset_id": p.name,
+                    "symbol": inferred_sym,
+                    "name": spec.name if spec else inferred_sym,
+                    "rows": rows,
+                    "size_mb": round(p.stat().st_size / (1024 * 1024), 2),
+                }
+            )
+        return items
+
+    def generate_l2_dataset(
+        self,
+        symbol: str = "000001.SZ",
+        n_rows: int = 120_000,
+        trade_date: str = "2026-12-05",
+        seed: int = 2026,
+    ) -> dict[str, Any]:
+        spec = SYMBOL_SPEC_MAP.get(symbol, DEFAULT_SYMBOLS[0])
+        safe_sym = symbol.replace(".", "_")
+        pq_dir = DATA_DIR / "l2_generated_pq" / f"{safe_sym}_{n_rows}_{seed}"
+        store = ParquetTickStore(pq_dir)
+        store.generate_and_store_synthetic(
+            trade_date=trade_date,
+            symbol=symbol,
+            n_rows=n_rows,
+            init_mid_tick=spec.ref_px_tick,
+            tick_step=spec.tick_step,
+            seed=seed,
+        )
+        arrow_name = f"l2_{safe_sym}_{n_rows}.arrow"
+        arrow_path = self.cache_dir() / arrow_name
+        _, total_rows = store.materialize_arrow_mmap_slice(
+            arrow_path, symbol=symbol, start_date=trade_date, end_date=trade_date
+        )
+        return {
+            "dataset_id": arrow_name,
+            "symbol": symbol,
+            "name": spec.name,
+            "rows": total_rows,
+            "size_mb": round(arrow_path.stat().st_size / (1024 * 1024), 2),
+        }
 
     def compute_or_get_leaderboard(
         self,
         force_rerun: bool = False,
         strategy_family: str = "njit_dual_ma_maker",
         max_workers: int = 4,
+        *,
+        dataset_id: str | None = None,
+        symbol: str = "000001.SZ",
+        backend: str = "process_mmap",
+        param_spec: dict[str, list[Any]] | None = None,
     ) -> dict[str, Any]:
-        if self.cached_grid_report is not None and not force_rerun:
+        if (
+            self.cached_grid_report is not None
+            and not force_rerun
+            and dataset_id is None
+            and param_spec is None
+        ):
             return self.cached_grid_report
 
-        arrow_path = self.ensure_demo_backtest_data()
-        db_path = DATA_DIR / "checkpoints" / f"terminal_{strategy_family}.sqlite3"
+        if dataset_id:
+            candidate = (self.cache_dir() / Path(dataset_id).name).resolve()
+            if not candidate.exists():
+                raise ValueError(f"L2 数据集不存在：{dataset_id}")
+            arrow_path = candidate
+            for sym in SYMBOL_SPEC_MAP:
+                if sym.replace(".", "_") in candidate.stem:
+                    symbol = sym
+                    break
+        else:
+            arrow_path = self.ensure_demo_backtest_data()
+
+        spec_dict = param_spec or {
+            "fast_win": [8, 12, 20, 30],
+            "slow_win": [40, 60, 90, 120],
+            "threshold_ticks": [100, 200],
+            "order_qty": [200, 400],
+        }
+        grid = expand_param_grid(spec_dict)
+        if not grid:
+            raise ValueError("有效参数组合为空（请确保快线窗口严格小于慢线窗口）")
+        if len(grid) > 600:
+            raise ValueError(f"单次网页寻优参数网格过大（{len(grid)} 组 > 600 组上限），请增大步长")
+
+        db_path = DATA_DIR / "checkpoints" / f"terminal_{strategy_family}_{arrow_path.stem}.sqlite3"
         if force_rerun and db_path.exists():
             db_path.unlink(missing_ok=True)
 
-        grid = expand_param_grid(
-            {
-                "fast_win": [8, 12, 20, 30],
-                "slow_win": [40, 60, 90, 120],
-                "threshold_ticks": [100, 200],
-                "order_qty": [200, 400],
-            }
-        )
+        mb_size = 4 if len(grid) >= 32 else 1
         sched = GridSearchScheduler(
             checkpoint_db_path=db_path,
             max_workers=max_workers,
-            backend="process_mmap",
+            backend=backend,
         )
         summary = sched.run_grid_search(
             arrow_path=arrow_path,
-            symbol="000001.SZ",
+            symbol=symbol,
             strategy_family=strategy_family,
             param_grid=grid,
-            top_k_stress_gate=10,
+            top_k_stress_gate=min(10, len(grid)),
+            microbatch_size=mb_size,
         )
-        self.cached_grid_report = {
-            "symbol": "000001.SZ",
+        rows_cnt = _arrow_row_count(arrow_path)
+        report = {
+            "dataset_id": arrow_path.name,
+            "dataset_rows": rows_cnt,
+            "symbol": symbol,
             "strategy_family": strategy_family,
+            "backend": summary.backend,
             "total_tasks": summary.total_tasks,
             "resumed_from_checkpoint": summary.resumed_from_checkpoint,
             "newly_executed": summary.newly_executed,
             "workers_used": summary.workers_used,
             "elapsed_sec": round(summary.elapsed_sec, 3),
-            "leaderboard": summary.leaderboard[:20],
+            "throughput_tasks_per_sec": round(summary.total_tasks / max(0.001, summary.elapsed_sec), 2),
+            "leaderboard": summary.leaderboard[:30],
+            "heatmap_2d": summary.heatmap_2d,
         }
-        return self.cached_grid_report
+        self.cached_grid_report = report
+        return report
 
 
 state = ExchangeAppState()
@@ -216,21 +405,34 @@ state = ExchangeAppState()
 
 async def _background_market_loop() -> None:
     while True:
+        sleep_sec = 0.25
         try:
             replay = state.replay
             if replay is None:
+                sleep_sec = state.demo_arena.flow_scheduler.advance_and_sample_delay(
+                    speed_multiplier=state.sim_speed,
+                    poisson_enabled=state.poisson_mode,
+                )
                 if state.sim_running:
-                    state.demo_arena.step_simulation(ts_ns=time.time_ns(), emit_snapshots=True)
-            elif state.replay_running and time.monotonic() >= state.next_replay_time:
-                replay.advance()
-                state.replay_running = not replay.finished
-                state.next_replay_time = time.monotonic() + state.replay_rate
+                    reg = state.demo_arena.flow_scheduler.current_regime if state.poisson_mode else None
+                    state.demo_arena.step_simulation(
+                        ts_ns=time.time_ns(),
+                        emit_snapshots=True,
+                        poisson_regime=reg,
+                    )
+            else:
+                eff_rate = max(0.05, state.replay_rate / max(0.5, state.sim_speed))
+                sleep_sec = min(0.25, eff_rate)
+                if state.replay_running and time.monotonic() >= state.next_replay_time:
+                    replay.advance()
+                    state.replay_running = not replay.finished
+                    state.next_replay_time = time.monotonic() + eff_rate
         except Exception:
             logger.exception("Market simulation step failed")
             if state.replay is not None:
                 state.replay.error = "回放推进失败，已暂停"
                 state.replay_running = False
-        await asyncio.sleep(0.25 if state.replay is not None else 0.30)
+        await asyncio.sleep(sleep_sec)
 
 
 @asynccontextmanager
@@ -246,7 +448,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Low-Latency Simulated Stock Exchange & Distributed Backtest Terminal",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -258,6 +460,10 @@ async def index_page() -> FileResponse:
 
 def history_store() -> HistoryStore:
     return HistoryStore(DATA_DIR / "replay" / "sina.sqlite3")
+
+
+def snapshot_store() -> ExchangeSnapshotStore:
+    return ExchangeSnapshotStore(DATA_DIR / "snapshots" / "arena_snapshots.sqlite3")
 
 
 def validate_market(market_id: int | None, symbol: str | None = None) -> None:
@@ -434,6 +640,9 @@ async def post_order(req: OrderRequestModel) -> dict[str, Any]:
         px_tick = (raw_tick // spec.tick_step) * spec.tick_step
 
     oid = state.arena.next_order_id()
+    ts_ord = state.order_time_ns()
+
+    t_in_ns = time.perf_counter_ns()
     rc = ex.submit_order(
         oid,
         req.account_id,
@@ -444,9 +653,12 @@ async def post_order(req: OrderRequestModel) -> dict[str, Any]:
         px_tick,
         req.qty,
         stp_map[req.stp_mode],
-        state.order_time_ns(),
+        ts_ord,
     )
+    t_core_ns = time.perf_counter_ns()
     state.arena.hub.ingest_from_exchange(emit_snapshots=True)
+    t_hub_ns = time.perf_counter_ns()
+    state.latency_tracker.record_order_ingress(oid, t_in_ns, t_core_ns, t_hub_ns)
 
     status_labels = {
         1: "ACCEPTED",
@@ -464,6 +676,8 @@ async def post_order(req: OrderRequestModel) -> dict[str, Any]:
         "accepted": rc in (1, 2, 3, 4),
         "status_code": rc,
         "status": status_labels.get(rc, f"CODE_{rc}"),
+        "engine_core_us": round((t_core_ns - t_in_ns) / 1000.0, 2),
+        "gateway_to_hub_us": round((t_hub_ns - t_in_ns) / 1000.0, 2),
         "snapshot": state.arena.hub.build_l2_snapshot(req.symbol, depth=10),
     }
 
@@ -506,8 +720,20 @@ async def toggle_sim() -> dict[str, Any]:
         state.sim_running = not state.sim_running
     elif not state.replay.finished:
         state.replay_running = not state.replay_running
-        state.next_replay_time = time.monotonic() + state.replay_rate
+        state.next_replay_time = time.monotonic() + max(0.05, state.replay_rate / max(0.5, state.sim_speed))
     return state.status()
+
+
+@app.get("/api/sim/speed")
+async def get_sim_speed() -> dict[str, Any]:
+    return state.demo_arena.flow_scheduler.telemetry(state.sim_speed, state.poisson_mode)
+
+
+@app.post("/api/sim/speed")
+async def set_sim_speed(req: SimSpeedRequestModel) -> dict[str, Any]:
+    state.sim_speed = float(req.speed_multiplier)
+    state.poisson_mode = bool(req.poisson_mode)
+    return state.demo_arena.flow_scheduler.telemetry(state.sim_speed, state.poisson_mode)
 
 
 @app.get("/api/reconcile")
@@ -515,9 +741,307 @@ async def get_reconcile() -> dict[str, Any]:
     return state.arena.reconcile().to_dict()
 
 
+@app.get("/api/audit/dashboard")
+async def get_audit_dashboard() -> dict[str, Any]:
+    ex_audit = state.arena.exchange.get_audit_dashboard()
+    rec = state.arena.reconcile().to_dict()
+    cl = ex_audit["cash_ledger"]
+    rc_raw = ex_audit["risk_counters"]
+    sec_list = ex_audit["securities_ledger"]
+    all_sec_ok = all(item["bijection_ok"] for item in sec_list)
+    frozen_fmt = [
+        {
+            "account_id": item["account_id"],
+            "role": (
+                "终端交易员 (#1)"
+                if item["account_id"] == 1
+                else ("同构实盘策略 (#2)" if item["account_id"] == 2 else f"仿真对手盘 (#{item['account_id']})")
+            ),
+            "cash_available_cny": round(item["cash_avail_micro"] / CASH_SCALE, 2),
+            "cash_frozen_cny": round(item["cash_frozen_micro"] / CASH_SCALE, 2),
+        }
+        for item in ex_audit["frozen_accounts"]
+    ]
+    return {
+        "passed": bool(ex_audit["passed"] and rec["passed"]),
+        "cash_drift_micro": int(cl["cash_drift_micro"]),
+        "all_securities_conserved": bool(all_sec_ok),
+        "total_cash_available_cny": round(cl["sum_user_avail_micro"] / CASH_SCALE, 2),
+        "total_cash_frozen_cny": round(cl["sum_user_frozen_micro"] / CASH_SCALE, 2),
+        "exchange_fee_revenue_cny": round(cl["exchange_fee_micro"] / CASH_SCALE, 2),
+        "risk_counters": {
+            "stp_intercepts": int(rc_raw["stp_intercept_count"]),
+            "fok_rollbacks": int(rc_raw["fok_rollback_count"]),
+            "fok_stp_rollbacks": int(rc_raw["fok_stp_rollback_count"]),
+            "five_lvl_ioc_cancels": int(rc_raw["five_lvl_ioc_cancel_count"]),
+            "post_only_cancels": int(rc_raw["post_only_cancel_count"]),
+            "rejected_insufficient_cash": int(rc_raw["rejected_cash_count"]),
+            "rejected_insufficient_pos": int(rc_raw["rejected_pos_count"]),
+            "rejected_price_band": int(rc_raw["rejected_band_count"]),
+            "total_trades": int(rc_raw["total_trades"]),
+            "total_cancels": int(rc_raw["total_cancels"]),
+            "active_resting_orders": int(rc_raw["active_resting_orders"]),
+        },
+        "symbols_custody": sec_list,
+        "frozen_accounts": frozen_fmt,
+        "flow_telemetry": state.demo_arena.flow_scheduler.telemetry(state.sim_speed, state.poisson_mode),
+        "latency": state.latency_tracker.summary(),
+    }
+
+
+@app.get("/api/latency/stats")
+async def get_latency_stats() -> dict[str, Any]:
+    return state.latency_tracker.summary()
+
+
+@app.post("/api/latency/report")
+async def post_latency_report(req: LatencyReportModel) -> dict[str, Any]:
+    state.latency_tracker.record_client_measured_e2e_ns(req.e2e_duration_ns)
+    return state.latency_tracker.summary()
+
+
+@app.post("/api/latency/benchmark")
+async def post_latency_benchmark(req: LatencyBenchmarkModel) -> dict[str, Any]:
+    """Run an automated multi-order E2E pipeline latency benchmark (`Ingress -> Risk & Match -> WS Queue Frame`)."""
+    ex = state.arena.exchange
+    sym = req.symbol if req.symbol in ex.sym_to_id else next(iter(ex.sym_to_id))
+    sid = ex.sym_to_id[sym]
+    spec = state.arena.specs[sym]
+    snap = state.arena.hub.build_l2_snapshot(sym, depth=5)
+    base_bid_tick = snap["bids"][0]["price_tick"] if snap["bids"] else spec.ref_px_tick
+    passive_px_tick = max(spec.lower_px_tick + spec.tick_step, base_bid_tick - 2 * spec.tick_step)
+
+    sub = state.arena.hub.subscribe(symbols={sym}, max_queue_size=1024)
+    created_oids: list[int] = []
+    measured_e2e_us: list[float] = []
+    try:
+        for _ in range(req.n_orders):
+            oid = state.arena.next_order_id()
+            ts_ord = state.order_time_ns()
+            t0 = time.perf_counter_ns()
+            rc = ex.submit_order(
+                oid,
+                1,
+                sid,
+                int(Side.BUY),
+                int(OrderType.POST_ONLY),
+                int(TimeInForce.GTC),
+                passive_px_tick,
+                100,
+                int(STPMode.CANCEL_OLDEST),
+                ts_ord,
+            )
+            t_core = time.perf_counter_ns()
+            state.arena.hub.ingest_from_exchange(emit_snapshots=True)
+            t_hub = time.perf_counter_ns()
+            state.latency_tracker.record_order_ingress(oid, t0, t_core, t_hub)
+            if rc == 1:
+                created_oids.append(oid)
+
+            # Drain subscriber queue + serialize JSON frame just like WebSocket writer
+            while not sub.queue.empty():
+                frm = await sub.queue.get()
+                _ = json.dumps(frm)
+                if frm.get("order_id") == oid:
+                    t_ws = time.perf_counter_ns()
+                    state.latency_tracker.record_ws_frame_sent(frm, t_ws)
+                    measured_e2e_us.append((t_ws - t0) / 1000.0)
+    finally:
+        state.arena.hub.unsubscribe(sub)
+        for oid in created_oids:
+            ex.cancel_order(oid, state.order_time_ns())
+        state.arena.hub.ingest_from_exchange(emit_snapshots=True)
+
+    return {
+        "benchmark_orders": req.n_orders,
+        "symbol": sym,
+        "summary": state.latency_tracker.summary(),
+    }
+
+
+@app.get("/api/snapshots")
+async def list_snapshots() -> dict[str, Any]:
+    items = await asyncio.to_thread(snapshot_store().list_snapshots)
+    return {"snapshots": items}
+
+
+@app.post("/api/snapshots/save")
+async def save_snapshot(req: SnapshotSaveModel) -> dict[str, Any]:
+    if state.replay is not None:
+        raise HTTPException(status_code=409, detail="历史回放模式下不支持保存主仿真场快照，请先退出回放")
+    meta = await asyncio.to_thread(snapshot_store().save_arena_snapshot, state.demo_arena, req.label)
+    return {"saved": meta, "snapshots": await asyncio.to_thread(snapshot_store().list_snapshots)}
+
+
+@app.post("/api/snapshots/load")
+async def load_snapshot(req: SnapshotLoadModel) -> dict[str, Any]:
+    if state.replay is not None:
+        state.switch_replay(None)
+    try:
+        restored = await asyncio.to_thread(snapshot_store().load_into_arena, state.demo_arena, req.snapshot_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    state.bump_market_epoch()
+    return {
+        "restored": restored,
+        "status": state.status(),
+    }
+
+
+@app.delete("/api/snapshots/{snapshot_id}")
+async def delete_snapshot(snapshot_id: str) -> dict[str, Any]:
+    deleted = await asyncio.to_thread(snapshot_store().delete_snapshot, snapshot_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail=f"快照不存在：{snapshot_id}")
+    return {"deleted": snapshot_id, "snapshots": await asyncio.to_thread(snapshot_store().list_snapshots)}
+
+
+@app.get("/api/datasets/l2")
+async def get_l2_datasets() -> dict[str, Any]:
+    datasets = await asyncio.to_thread(state.list_l2_datasets)
+    presets = [
+        {"symbol": sp.symbol, "name": sp.name, "ref_price": round(sp.ref_px_tick / PRICE_SCALE, 2)}
+        for sp in DEFAULT_SYMBOLS
+    ]
+    return {"datasets": datasets, "presets": presets}
+
+
+@app.post("/api/datasets/l2/generate")
+async def generate_l2_dataset_endpoint(req: L2DatasetGenerateModel) -> dict[str, Any]:
+    if req.symbol not in SYMBOL_SPEC_MAP:
+        raise HTTPException(status_code=422, detail=f"不支持的标的：{req.symbol}")
+    created = await asyncio.to_thread(
+        state.generate_l2_dataset, req.symbol, req.n_rows, req.trade_date, req.seed
+    )
+    return {"created": created, "datasets": await asyncio.to_thread(state.list_l2_datasets)}
+
+
 @app.get("/api/backtest/leaderboard")
 async def get_backtest_leaderboard() -> dict[str, Any]:
     return await asyncio.to_thread(state.compute_or_get_leaderboard, False)
+
+
+@app.post("/api/backtest/run_grid")
+async def post_run_grid(req: GridRunRequestModel) -> dict[str, Any]:
+    param_spec: dict[str, list[Any]] | None = None
+    if req.fast_min is not None and req.fast_max is not None and req.slow_min is not None and req.slow_max is not None:
+        f_step = max(1, req.fast_step or 5)
+        s_step = max(1, req.slow_step or 20)
+        fast_list = list(range(req.fast_min, req.fast_max + 1, f_step))
+        slow_list = list(range(req.slow_min, req.slow_max + 1, s_step))
+        param_spec = {
+            "fast_win": fast_list,
+            "slow_win": slow_list,
+            "threshold_ticks": req.thresholds or [100, 200],
+            "order_qty": req.order_qtys or [200],
+        }
+    try:
+        return await asyncio.to_thread(
+            state.compute_or_get_leaderboard,
+            True,
+            req.strategy_family,
+            req.max_workers,
+            dataset_id=req.dataset_id,
+            symbol=req.symbol,
+            backend=req.backend,
+            param_spec=param_spec,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _build_cached_aligned_series(
+    symbols: list[str], period: str, start: date, end: date
+) -> AlignedMultiSymbolSeries:
+    names, bars = history_store().load(symbols, period, start, end)
+    by_ts: dict[int, dict[str, Any]] = {}
+    for b in bars:
+        by_ts.setdefault(b.ts, {})[b.symbol] = b
+    common_ts = sorted(ts for ts, grp in by_ts.items() if len(grp) == len(symbols))
+    if len(common_ts) < 15:
+        raise ValueError(f"所选标共同交易时间点不足（仅 {len(common_ts)} 根 K 线）")
+
+    ts_ns = np.array([t * 1_000_000_000 for t in common_ts], dtype=np.int64)
+    raw_close: dict[str, np.ndarray] = {}
+    raw_bid: dict[str, np.ndarray] = {}
+    raw_ask: dict[str, np.ndarray] = {}
+    actions: dict[str, list[CorporateActionEvent]] = {s: [] for s in symbols}
+
+    for s in symbols:
+        c_arr = np.array([by_ts[t][s].close for t in common_ts], dtype=np.int64)
+        step = 10 if s.startswith("51") else 100
+        raw_close[s] = c_arr
+        raw_bid[s] = np.maximum(step, c_arr - step)
+        raw_ask[s] = c_arr + step
+        # Automatically detect large overnight ex-dividend / split drops (>12% gap outside 10% limit)
+        for idx in range(1, len(c_arr)):
+            ratio = float(c_arr[idx]) / max(1.0, float(c_arr[idx - 1]))
+            if ratio < 0.85:
+                approx_num = max(11, int(round(10.0 / ratio)))
+                actions[s].append(
+                    CorporateActionEvent(
+                        symbol=s,
+                        ex_ts_ns=int(ts_ns[idx]),
+                        cash_div_micro_per_share=0,
+                        split_num=approx_num,
+                        split_den=10,
+                    )
+                )
+
+    return AlignedMultiSymbolSeries(
+        symbols=symbols,
+        names=names,
+        timestamps_ns=ts_ns,
+        raw_close_ticks=raw_close,
+        raw_bid_ticks=raw_bid,
+        raw_ask_ticks=raw_ask,
+        corporate_actions=actions,
+    )
+
+
+@app.post("/api/backtest/portfolio/run")
+async def run_portfolio_backtest_endpoint(req: PortfolioRunRequestModel) -> dict[str, Any]:
+    def _exec() -> dict[str, Any]:
+        if req.source_mode == "cached_history":
+            if req.start is None or req.end is None:
+                raise ValueError("使用缓存历史行情时必须指定起止日期")
+            series = _build_cached_aligned_series(req.symbols, req.period, req.start, req.end)
+        else:
+            series = generate_demo_multisymbol_series(
+                n_steps=req.n_steps, include_ex_dividend_event=True, seed=20261206
+            )
+
+        primary = run_shared_pool_portfolio_backtest(
+            series=series,
+            initial_cash_cny=req.initial_cash_cny,
+            lookback_bars=req.lookback_bars,
+            rebalance_every_bars=req.rebalance_every_bars,
+            top_k=req.top_k,
+            use_adj_factor=req.use_adj_factor,
+        )
+        if req.compare_unadjusted:
+            counterpart = run_shared_pool_portfolio_backtest(
+                series=series,
+                initial_cash_cny=req.initial_cash_cny,
+                lookback_bars=req.lookback_bars,
+                rebalance_every_bars=req.rebalance_every_bars,
+                top_k=req.top_k,
+                use_adj_factor=not req.use_adj_factor,
+            )
+            primary["dual_track_comparison"] = {
+                "counterpart_use_adj_factor": not req.use_adj_factor,
+                "counterpart_total_return_pct": counterpart["attribution"]["total_return_pct"],
+                "counterpart_sharpe": counterpart["attribution"]["sharpe_ratio"],
+                "counterpart_equity_curve": counterpart["attribution"]["equity_curve"],
+                "counterpart_rebalance_count": counterpart["rebalance_count"],
+                "counterpart_cash_drift_micro": counterpart["cash_drift_micro"],
+            }
+        return primary
+
+    try:
+        return await asyncio.to_thread(_exec)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/backtest/history/options")
@@ -552,16 +1076,6 @@ async def compare_historical_shocks(req: ShockComparisonModel) -> dict:
         raise HTTPException(status_code=422, detail=str(error)) from error
 
 
-@app.post("/api/backtest/run_grid")
-async def post_run_grid(req: GridRunRequestModel) -> dict[str, Any]:
-    return await asyncio.to_thread(
-        state.compute_or_get_leaderboard,
-        True,
-        req.strategy_family,
-        req.max_workers,
-    )
-
-
 @app.websocket("/ws/market")
 async def ws_market_endpoint(ws: WebSocket, symbol: str = "000001.SZ") -> None:
     arena = state.arena
@@ -577,6 +1091,7 @@ async def ws_market_endpoint(ws: WebSocket, symbol: str = "000001.SZ") -> None:
     try:
         async def send(frame: dict) -> None:
             await ws.send_json({**frame, "market_id": market_id})
+            state.latency_tracker.record_ws_frame_sent(frame, time.perf_counter_ns())
 
         await send(hub.build_l2_snapshot(symbol, depth=10))
 

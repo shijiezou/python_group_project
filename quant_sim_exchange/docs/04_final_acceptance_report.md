@@ -1,49 +1,49 @@
-# 低延迟模拟证券交易所与分布式策略回测平台 — 全链路验收交付报告（v1.0）
+# 低延迟模拟证券交易所与分布式策略回测平台 — 全链路验收交付报告（v2.0）
 
-> **验收范围**：《项目说明文档三》全部 8 大核心功能模块、双闭环数据流与 4 项核心验收指标  
-> **运行环境**：Windows 11 + Python `3.13.7` + MSVC `14.44.35207` + Intel Core `i9-14900HX` + `15.63 GB` RAM
-
----
-
-## 一、四大核心验收指标实测对照表
-
-全部指标由自动化基准脚本 [run_final_acceptance_benchmark.py](../scripts/run_final_acceptance_benchmark.py) 与 `pytest` 验收套件实测生成：
-
-| 验收维度 | 文档参考验收标准 | 实测交付表现 | 结论 |
-| :--- | :--- | :--- | :---: |
-| **1. 撮合吞吐能力** | 单机核心撮合引擎持续处理速度达到每秒数万笔有效委托（含下单、成交与撤单混合指令） | - Python 逐笔调用全闭环（含风控校验 + 涨停预冻结 + 撮合 + 原子 STP + 双录清算）：**`1,802,753 笔/秒`**（180.3 万笔/秒）<br/>- Cython `nogil` 环形批流全闭环：**`6,450,643 笔/秒`**（645.1 万笔/秒） | ✅ **超额达成（>60x）** |
-| **2. 账本一致性** | 在百万级并发模拟委托与极端市价冲击压测后，独立对账程序校验全市场资金与持仓误差绝对值为 `0` | - **1,000,000 笔**混合指令冲击（产生 `581,976` 笔成交、`164,097` 笔撤单）后独立对账：**现金漂移 `0` 微元，持仓漂移 `0` 股，盘口-冻结双射 100% 吻合**<br/>- **500 轮多机器人对抗 + 5 轮五档市价极端冲击**后独立对账：**误差绝对值 `== 0`** | ✅ **零误差通过** |
-| **3. 防未来函数与千万级列式存储** | 回测引擎内置单元测试与数据截面隔离校验，杜绝读取未来信息；支持千万级历史 Tick 低内存流式读取 | - 防未来函数酷刑单测通过（锁定事件逻辑时钟、切断 NumPy `.base` 引用、`writeable=False`、网关延迟队列防当 Tick 零延迟成交）<br/>- **10,000,000 笔** L2 Tick `ZSTD` 列式落盘仅 `198.73 MB`（`4.99x` 二进制压缩比），5 万行区间裁剪读取 **`121.6 ms`**，1,000 万行全量流式读取速率 **`774.1 万行/秒`**（内存峰值增量仅 `+243.3 MB`） | ✅ **全面通过** |
-| **4. 分布式/多核加速比与断点续跑** | 多参数组合网格寻优在多进程集群下耗时较单线程显著缩短，呈现良好线性扩展趋势，支持断点续跑 | - **240 组超参数 × 250 万笔 Tick（共 6 亿仿真 Tick）**：单进程串行 `8.714s` $\rightarrow$ **8 进程 Arrow `mmap` 零拷贝并行仅 `1.131s`**，**加速比高达 `7.70x`（并行线性扩展效率 `96.3%`）**<br/>- SQLite `WAL` 模拟中途崩溃恢复（`断点续跑`）与口径 A（`0.7` 筛选 $\rightarrow$ `1.0` 纯悲观准入压测）单测全绿 | ✅ **96.3% 线性效率** |
+> **验收范围**：全部 8 大核心功能模块 + 九项纵深架构升级（在线 API/WS 端到端延迟基准、通用 L2 热力图寻优、无损快照持久化、双轨复权机制、共享资金池多标的组合轮动、独立 Python 策略 SDK、非齐次泊松多倍速仿真、清算与风控实时审计看板、Ray 1/2/4/8 核扩展基准）  
+> **运行环境**：Windows 11 + Python `3.13.7` + MSVC `14.44.35207` + Ray `2.61.0` + Intel Core `i9-14900HX` + `15.63 GB` RAM
 
 ---
 
-## 二、八大核心功能模块交付映射清单
+## 一、在线低延迟与离线高吞吐双指标验收基准
 
-| 序号 | 模块名称 | 核心源码路径 | 关键技术落地特性 |
-| :---: | :--- | :--- | :--- |
-| **1** | 核心限价订单簿撮合模块 | [order_book.py](../src/matching/order_book.py)<br/>[_fast_core.pyx](../src/matching/_fast_core.pyx) | 稠密档位侵入式槽位双向链表、开放寻址 $O(1)$ 撤单哈希表、A 股五档即时成交剩余撤销（`MARKET_5LVL_IOC`）、`FOK+STP` 100% 整单回滚、Cython `nogil` 编译 |
-| **2** | 风控与账户清算模块 | [fixed_point.py](../src/core/fixed_point.py)<br/>[clearing_house.py](../src/ledger/clearing_house.py)<br/>[reconcile_audit.py](../src/ledger/reconcile_audit.py) | 64 位定点数（`PriceTick` $10^{-4}$ / `CashMicro` $10^{-6}$）、防溢出 `muldiv64_ceil`、涨停价线性最坏预冻结、纯比例 Maker/Taker 双录记账与独立全局守恒审计器 |
-| **3** | 实时行情切片与广播模块 | [hub.py](../src/market_data/hub.py) | 消费 Cython 事件环、实时合成 1s/1m K 线与 L2 十档快照、递增 `frame_seq` 环形重传缓存（支持增量补帧与全量快照重置）、有界队列慢消费者降级保护 |
-| **4** | 历史行情存储引擎模块 | [parquet_store.py](../src/storage/parquet_store.py) | Hive `(date, symbol)` 分区 ZSTD Parquet 存储、`DuckDB 2.0` 零拷贝 `to_arrow_reader` 流式批次推进、Arrow IPC `.arrow` 内存映射文件导出器 |
-| **5** | 事件驱动策略回测引擎 | [sandbox.py](../src/backtest/sandbox.py)<br/>[engine.py](../src/backtest/engine.py)<br/>[builtin_strategies.py](../src/strategies/builtin_strategies.py) | 实盘/回测零修改同构 `IsomorphicStrategy`、三层防未来函数沙箱、冲击滑点与成交占比上限、阶梯比例费率、**口径 A（`0.7` 日常 / `1.0` 压测）排队消耗 + 价格穿越兜底** |
-| **6** | 分布式网格寻优调度模块 | [grid_scheduler.py](../src/distributed/grid_scheduler.py) | 8 核 `ProcessPoolExecutor` + PyArrow `memory_map` 零拷贝共享（可选 `Ray` 后端）、微批动态工作窃取队列、SQLite `WAL` 幂等断点续跑、Top-K 自动 `1.0` 准入压测 |
-| **7** | 对抗性做市与仿真机器人 | [simulation_agents.py](../src/bots/simulation_agents.py) | 库存偏置双边多档做市商、盘口失衡动量趋势机器人、均值回归套利机器人、泊松五档扫单流动性压力注入器 |
-| **8** | 交易终端与绩效归因模块 | [attribution.py](../src/analytics/attribution.py)<br/>[app.py](../src/terminal/app.py)<br/>[index.html](../src/terminal/static/index.html) | 向量化夏普/索提诺/卡尔玛/最大回撤与毛利-手续费-滑点归因、`FastAPI + WebSocket` 全栈实时 K 线与十档盘口交易台、多策略净值/水下回撤对比与一键全局对账 |
+由 [benchmark_latency_and_ray_scaling.py](../scripts/benchmark_latency_and_ray_scaling.py) 与 [run_final_acceptance_benchmark.py](../scripts/run_final_acceptance_benchmark.py) 基于 `time.perf_counter_ns()` 实测采集（200 笔连续预热后实测样本）：
+
+| 性能象限 | 观测阶段定义 | P50 | P95 | P99 | 吞吐 / 备注 |
+| :--- | :--- | :---: | :---: | :---: | :--- |
+| **离线内核批流** | Cython `nogil` 环形批流（风控 + 预冻 + LOB + 清算） | `0.15 µs` | — | — | **`6,450,643 笔/秒`（645.1 万笔/秒）** |
+| **在线阶段 1** | 网关内 Cython `submit_order` 风控撮合双录内核 | **`5.20 µs`** | **`6.38 µs`** | **`11.59 µs`** | 单笔最坏情况 `31.4 µs` |
+| **在线阶段 2** | FastAPI 入站解析 $\rightarrow$ 撮合 $\rightarrow$ `MarketDataHub` 切片入环 | **`69.60 µs`** | **`92.16 µs`** | **`194.92 µs`** | 含 K 线聚合与环形补帧缓存写入 |
+| **在线阶段 3** | 网关入站 $\rightarrow$ 风控撮合 $\rightarrow$ `ws.send_json` WebSocket 帧推出 | **`618.60 µs`** | **`771.66 µs`** | **`1,002.58 µs`** | **服务端全闭环亚毫秒级（P50 = `0.62 ms`，P99 = `1.00 ms`）** |
+| **跨进程回路** | 独立外部进程 `httpx` POST $\rightarrow$ TCP Loopback $\rightarrow$ WS 收帧解码 | **`10.92 ms`** | **`12.59 ms`** | **`13.68 ms`** | 含 Windows Loopback HTTP/1.1 请求往返与客户端协程调度 |
 
 ---
 
-## 三、一键复现与启动指令
+## 二、Ray 与 Arrow 零拷贝多进程 `1 / 2 / 4 / 8` 核扩展性基准
 
-1. **运行全套 11 项单元测试与模块集成测试**：
-   ```powershell
-   python -m pytest "d:\antigravity project\quant_sim_exchange\tests" -v
-   ```
-2. **运行四大验收指标压测基准（100 万笔撮合对账 + 1,000 万笔列式流式扫描 + 6 亿 Tick 8 核并行寻优）**：
-   ```powershell
-   python "d:\antigravity project\quant_sim_exchange\scripts\run_final_acceptance_benchmark.py"
-   ```
-3. **启动实时交易与分布式回测可视化 Web 终端（默认监听 `http://127.0.0.1:8765`）**：
-   ```powershell
-   python "d:\antigravity project\quant_sim_exchange\run_terminal.py"
-   ```
+**测试负载**：`000001.SZ` 单切片 `2,500,000` 条 L2 Tick × `240` 组双均线超参数网格 = **每次运行评估 `600,000,000`（6 亿）条 L2 Tick**，`microbatch_size = 4`，预热 JIT 与 OS `memory_map` 后测量纯计算墙钟耗时：
+
+| 并发核数 | Ray 分布式 Actor 耗时 (s) | Ray 加速比 | Ray 并行效率 | Ray 吞吐 (亿 Tick/s) | Arrow-mmap 进程池耗时 (s) | Arrow-mmap 加速比 | Arrow-mmap 吞吐 (亿 Tick/s) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1 核** | `6.335 s` | `1.00x` | `100.0%` | `0.95` | `6.408 s` | `1.00x` | `0.94` |
+| **2 核** | `3.123 s` | **`2.03x`** | `101.4%` | `1.92` | `3.185 s` | **`2.01x`** | `1.88` |
+| **4 核** | `1.798 s` | **`3.52x`** | `88.1%` | `3.34` | `1.777 s` | **`3.61x`** | `3.38` |
+| **8 核** | `1.169 s` | **`5.42x`** | `67.7%` | **`5.13`** | `1.041 s` | **`6.16x`** | **`5.76`** |
+
+> **工程分析结论**：在 `1~4` 核区间，Ray 有状态 `@ray.remote(num_cpus=1)` Actor 与 `ProcessPoolExecutor + pyarrow.memory_map` 均实现了 `88%~101%` 的近理想线性扩展；推进至 `8` 核并发扫描（吞吐突破 **5.13 ~ 5.76 亿 Tick/秒**）时，受限于单机双通道 DDR5 内存带宽上限及 Ray GCS / IPC 序列化调度开销，Arrow 原生进程池略快约 `11%`，而 Ray 架构具备无缝横向扩展至多物理节点的集群能力。
+
+---
+
+## 三、九项改进与全量测试矩阵（25 / 25 全绿通过）
+
+运行 `python -m pytest tests -v` 共 **25 项自动化测试全部通过**：
+
+1. **API + WebSocket 端到端延迟基准**（`test_imp1`）：验证三阶段纳秒分位数采集与压测后挂单自动清理零漂移。
+2. **通用 L2 数据集与二维参数热力图**（`test_imp2`）：验证动态生成 `300750.SZ` Arrow 切片、自定义参数步长与 `Fast × Slow` 二维夏普高原矩阵输出。
+3. **模拟盘状态快照持久化 Save / Load**（`test_imp3`）：验证挂单排队、冻结现金在经历扫盘冲击后通过 SQLite 快照 100% 原位恢复且 `cash_net_drift == 0`。
+4. **复权因子双轨机制**（`test_imp4`）：在 `10转10派10元` 除权 `-50%` 跳空场景下，证明未复权均线触发错误死叉清仓，而后复权信号双轨制保持趋势连续、正确结算送转股与现金红利且账本严格守恒。
+5. **共享资金池多标的组合轮动**（`test_imp5`）：验证 4 标的截面动量轮动、先卖后买再平衡、等权基准对比与双录现金零漂移。
+6. **独立 Python 策略接入 SDK**（`test_imp6`）：验证 `SimExchangeClient` 与 `ExternalSDKStrategyContext` 外部驱动零修改同构策略及风控审计查询。
+7. **非齐次泊松订单流与 1x/5x/10x 倍速回放**（`test_imp7`）：验证开盘簇拥、流动性枯竭等四阶段状态机流转及倍速指数到达间隔缩放。
+8. **风控与账本守恒前端可视化看板**（`test_imp8`）：验证 Cython 内核级 STP 拦截计数器、`FOK + STP` 整单原子回滚计数器及全市场资金/证券守恒指示灯。
+9. **Ray 分布式调度结果一致性**（`test_imp9`）：验证 Ray Actor 集群模式与串行基线的夏普比率与净值结果逐位一致。

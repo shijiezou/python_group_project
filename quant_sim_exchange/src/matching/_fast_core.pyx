@@ -136,6 +136,14 @@ cdef class FastClearingExchange:
     cdef public int64_t seq_id
     cdef public int64_t total_trades
     cdef public int64_t total_cancels
+    cdef public int64_t stp_intercept_count
+    cdef public int64_t fok_rollback_count
+    cdef public int64_t fok_stp_rollback_count
+    cdef public int64_t five_lvl_ioc_cancel_count
+    cdef public int64_t post_only_cancel_count
+    cdef public int64_t rejected_cash_count
+    cdef public int64_t rejected_pos_count
+    cdef public int64_t rejected_band_count
 
     cdef int32_t max_accounts
     cdef int32_t max_symbols
@@ -194,6 +202,14 @@ cdef class FastClearingExchange:
         self.seq_id = 0
         self.total_trades = 0
         self.total_cancels = 0
+        self.stp_intercept_count = 0
+        self.fok_rollback_count = 0
+        self.fok_stp_rollback_count = 0
+        self.five_lvl_ioc_cancel_count = 0
+        self.post_only_cancel_count = 0
+        self.rejected_cash_count = 0
+        self.rejected_pos_count = 0
+        self.rejected_band_count = 0
 
         self.max_accounts = max_accounts
         self.max_symbols = max_symbols
@@ -733,8 +749,10 @@ cdef class FastClearingExchange:
             max_lvls = 5
         else:
             if eff_px < bk.lower_px or eff_px > bk.upper_px:
+                self.rejected_band_count += 1
                 return STATUS_REJECTED_PRICE_BAND
             if (eff_px - bk.lower_px) % bk.tick_step != 0:
+                self.rejected_band_count += 1
                 return STATUS_REJECTED_PRICE_BAND
 
         cdef int32_t limit_idx = <int32_t>((eff_px - bk.lower_px) // bk.tick_step)
@@ -744,11 +762,13 @@ cdef class FastClearingExchange:
         if side == 1:
             taker_frozen_cash = calc_worst_freeze_nogil(eff_px, qty, self.max_fee_ppm)
             if self.cash_avail[account_id] < taker_frozen_cash:
+                self.rejected_cash_count += 1
                 return STATUS_REJECTED_CASH
             self.cash_avail[account_id] -= taker_frozen_cash
             self.cash_frozen[account_id] += taker_frozen_cash
         else:
             if self.sec_avail[sec_offset + account_id] < qty:
+                self.rejected_pos_count += 1
                 return STATUS_REJECTED_POS
             self.sec_avail[sec_offset + account_id] -= qty
             self.sec_frozen[sec_offset + account_id] += qty
@@ -760,6 +780,7 @@ cdef class FastClearingExchange:
                     self.cash_frozen[account_id] -= taker_frozen_cash
                     self.cash_avail[account_id] += taker_frozen_cash
                     self.total_cancels += 1
+                    self.post_only_cancel_count += 1
                     self.seq_id += 1
                     self._push_event_nogil(self.seq_id, ts_ns, EV_ORDER_CANCEL, sym_id, order_id, 0, account_id, 0, side, eff_px, qty, CX_POST_ONLY)
                     return STATUS_CANCELED
@@ -769,6 +790,7 @@ cdef class FastClearingExchange:
                     self.sec_frozen[sec_offset + account_id] -= qty
                     self.sec_avail[sec_offset + account_id] += qty
                     self.total_cancels += 1
+                    self.post_only_cancel_count += 1
                     self.seq_id += 1
                     self._push_event_nogil(self.seq_id, ts_ns, EV_ORDER_CANCEL, sym_id, order_id, 0, account_id, 0, side, eff_px, qty, CX_POST_ONLY)
                     return STATUS_CANCELED
@@ -785,6 +807,10 @@ cdef class FastClearingExchange:
                     self.sec_frozen[sec_offset + account_id] -= qty
                     self.sec_avail[sec_offset + account_id] += qty
                 self.total_cancels += 1
+                self.fok_rollback_count += 1
+                if fok_rc == -1:
+                    self.fok_stp_rollback_count += 1
+                    self.stp_intercept_count += 1
                 self.seq_id += 1
                 fok_reason = CX_FOK_STP if fok_rc == -1 else CX_FOK_DEPTH
                 self._push_event_nogil(self.seq_id, ts_ns, EV_ORDER_CANCEL, sym_id, order_id, 0, account_id, 0, side, eff_px, qty, fok_reason)
@@ -831,6 +857,7 @@ cdef class FastClearingExchange:
             m_px = m_slot.limit_px
 
             if stp_mode != STP_NONE and maker_acc == account_id:
+                self.stp_intercept_count += 1
                 if stp_mode == STP_CANCEL_OLDEST:
                     if side == 1:
                         self.sec_frozen[sec_offset + maker_acc] -= m_open
@@ -942,6 +969,8 @@ cdef class FastClearingExchange:
                 self.sec_frozen[sec_offset + account_id] -= rem_qty
                 self.sec_avail[sec_offset + account_id] += rem_qty
             self.total_cancels += 1
+            if order_type == OTYPE_MARKET_5LVL_IOC:
+                self.five_lvl_ioc_cancel_count += 1
             self.seq_id += 1
             cx_reason = CX_5LVL_IOC if order_type == OTYPE_MARKET_5LVL_IOC else CX_IOC
             self._push_event_nogil(self.seq_id, ts_ns, EV_ORDER_CANCEL, sym_id, order_id, 0, account_id, 0, side, eff_px, rem_qty, cx_reason)
@@ -1141,4 +1170,307 @@ cdef class FastClearingExchange:
             "total_trades": int(self.total_trades),
             "total_cancels": int(self.total_cancels),
             "active_resting_orders": int(self.active_order_count),
+            "stp_intercept_count": int(self.stp_intercept_count),
+            "fok_rollback_count": int(self.fok_rollback_count),
+            "fok_stp_rollback_count": int(self.fok_stp_rollback_count),
+            "five_lvl_ioc_cancel_count": int(self.five_lvl_ioc_cancel_count),
+            "post_only_cancel_count": int(self.post_only_cancel_count),
+            "rejected_cash_count": int(self.rejected_cash_count),
+            "rejected_pos_count": int(self.rejected_pos_count),
+            "rejected_band_count": int(self.rejected_band_count),
         }
+
+    def get_audit_dashboard(self) -> dict:
+        """Detailed real-time Risk Control & Double-Entry Ledger Conservation Snapshot."""
+        cdef int64_t sum_cash_avail = 0
+        cdef int64_t sum_cash_frozen = 0
+        cdef int32_t a, s, idx, cur
+        cdef list frozen_accounts = []
+
+        for a in range(self.max_accounts):
+            sum_cash_avail += self.cash_avail[a]
+            sum_cash_frozen += self.cash_frozen[a]
+            if self.cash_frozen[a] > 0 or (a in (1, 2) and self.cash_avail[a] > 0):
+                frozen_accounts.append({
+                    "account_id": int(a),
+                    "cash_avail_micro": int(self.cash_avail[a]),
+                    "cash_frozen_micro": int(self.cash_frozen[a]),
+                })
+
+        cdef int64_t cash_drift = (
+            sum_cash_avail + sum_cash_frozen + self.exchange_fee_revenue + self.equity_initial_issuance
+        )
+
+        cdef list sym_audits = []
+        cdef int64_t s_avail, s_frozen, s_drift, ask_open
+        cdef SymbolBookState* bk
+        cdef bint all_sec_ok = True
+
+        for s in range(self.num_symbols):
+            s_avail = 0
+            s_frozen = 0
+            for a in range(self.max_accounts):
+                s_avail += self.sec_avail[s * self.max_accounts + a]
+                s_frozen += self.sec_frozen[s * self.max_accounts + a]
+            s_drift = s_avail + s_frozen + self.sec_initial_custody[s]
+            if s_drift != 0:
+                all_sec_ok = False
+
+            bk = &self.books[s]
+            ask_open = 0
+            for idx in range(bk.num_ticks):
+                cur = bk.ask_levels[idx].head_slot
+                while cur != NULL_SLOT:
+                    ask_open += self.arena[cur].open_qty
+                    cur = self.arena[cur].next_slot
+
+            sym_audits.append({
+                "symbol": self.id_to_sym[s],
+                "initial_custody_shares": int(-self.sec_initial_custody[s]),
+                "sum_avail_shares": int(s_avail),
+                "sum_frozen_shares": int(s_frozen),
+                "lob_ask_open_shares": int(ask_open),
+                "sec_drift_shares": int(s_drift),
+                "bijection_ok": bool(ask_open == s_frozen and s_drift == 0),
+            })
+
+        return {
+            "passed": bool(cash_drift == 0 and all_sec_ok),
+            "cash_ledger": {
+                "initial_issued_micro": int(-self.equity_initial_issuance),
+                "sum_user_avail_micro": int(sum_cash_avail),
+                "sum_user_frozen_micro": int(sum_cash_frozen),
+                "exchange_fee_micro": int(self.exchange_fee_revenue),
+                "cash_drift_micro": int(cash_drift),
+            },
+            "risk_counters": {
+                "stp_intercept_count": int(self.stp_intercept_count),
+                "fok_rollback_count": int(self.fok_rollback_count),
+                "fok_stp_rollback_count": int(self.fok_stp_rollback_count),
+                "five_lvl_ioc_cancel_count": int(self.five_lvl_ioc_cancel_count),
+                "post_only_cancel_count": int(self.post_only_cancel_count),
+                "rejected_cash_count": int(self.rejected_cash_count),
+                "rejected_pos_count": int(self.rejected_pos_count),
+                "rejected_band_count": int(self.rejected_band_count),
+                "total_trades": int(self.total_trades),
+                "total_cancels": int(self.total_cancels),
+                "active_resting_orders": int(self.active_order_count),
+                "seq_id": int(self.seq_id),
+            },
+            "securities_ledger": sym_audits,
+            "frozen_accounts": frozen_accounts[:24],
+        }
+
+    def export_state(self) -> dict:
+        """Losslessly serialize full exchange ledger, symbol states, and FIFO resting orders."""
+        cdef list cash_rows = []
+        cdef list sec_rows = []
+        cdef list sym_rows = []
+        cdef list resting_orders = []
+        cdef int32_t a, s, idx, cur
+        cdef SymbolBookState* bk
+        cdef OrderSlot* sl
+
+        for a in range(self.max_accounts):
+            if self.cash_avail[a] != 0 or self.cash_frozen[a] != 0:
+                cash_rows.append((int(a), int(self.cash_avail[a]), int(self.cash_frozen[a])))
+
+        for s in range(self.num_symbols):
+            bk = &self.books[s]
+            sym_rows.append({
+                "sym_id": int(s),
+                "symbol": self.id_to_sym[s],
+                "lower_px": int(bk.lower_px),
+                "upper_px": int(bk.upper_px),
+                "tick_step": int(bk.tick_step),
+                "last_px": int(bk.last_px),
+                "cum_volume": int(bk.cum_volume),
+                "cum_turnover_micro": int(bk.cum_turnover_micro),
+                "sec_initial_custody": int(self.sec_initial_custody[s]),
+            })
+            for a in range(self.max_accounts):
+                if self.sec_avail[s * self.max_accounts + a] != 0 or self.sec_frozen[s * self.max_accounts + a] != 0:
+                    sec_rows.append((
+                        int(s),
+                        int(a),
+                        int(self.sec_avail[s * self.max_accounts + a]),
+                        int(self.sec_frozen[s * self.max_accounts + a]),
+                    ))
+
+            # Export resting orders in exact FIFO head -> tail order per level!
+            for idx in range(bk.num_ticks):
+                cur = bk.bid_levels[idx].head_slot
+                while cur != NULL_SLOT:
+                    sl = &self.arena[cur]
+                    resting_orders.append((
+                        int(sl.order_id), int(sl.account_id), int(s), 1,
+                        int(sl.limit_px), int(sl.open_qty), int(sl.frozen_cash), int(sl.ts_ns),
+                    ))
+                    cur = sl.next_slot
+                cur = bk.ask_levels[idx].head_slot
+                while cur != NULL_SLOT:
+                    sl = &self.arena[cur]
+                    resting_orders.append((
+                        int(sl.order_id), int(sl.account_id), int(s), -1,
+                        int(sl.limit_px), int(sl.open_qty), int(sl.frozen_cash), int(sl.ts_ns),
+                    ))
+                    cur = sl.next_slot
+
+        return {
+            "scalars": {
+                "maker_fee_ppm": int(self.maker_fee_ppm),
+                "taker_fee_ppm": int(self.taker_fee_ppm),
+                "exchange_fee_revenue": int(self.exchange_fee_revenue),
+                "equity_initial_issuance": int(self.equity_initial_issuance),
+                "seq_id": int(self.seq_id),
+                "total_trades": int(self.total_trades),
+                "total_cancels": int(self.total_cancels),
+                "stp_intercept_count": int(self.stp_intercept_count),
+                "fok_rollback_count": int(self.fok_rollback_count),
+                "fok_stp_rollback_count": int(self.fok_stp_rollback_count),
+                "five_lvl_ioc_cancel_count": int(self.five_lvl_ioc_cancel_count),
+                "post_only_cancel_count": int(self.post_only_cancel_count),
+                "rejected_cash_count": int(self.rejected_cash_count),
+                "rejected_pos_count": int(self.rejected_pos_count),
+                "rejected_band_count": int(self.rejected_band_count),
+            },
+            "symbols": sym_rows,
+            "cash_balances": cash_rows,
+            "sec_balances": sec_rows,
+            "resting_orders": resting_orders,
+        }
+
+    def restore_state(self, dict state) -> dict:
+        """Atomically restore exchange ledger & FIFO resting order queues, then verify 0 drift."""
+        cdef list sym_rows = state["symbols"]
+        if len(sym_rows) != self.num_symbols:
+            raise ValueError("Snapshot symbol count does not match current exchange instance")
+
+        cdef int32_t s, i, idx, new_slot, acc_id, side_i
+        cdef SymbolBookState* bk
+        for s in range(self.num_symbols):
+            if sym_rows[s]["symbol"] != self.id_to_sym[s]:
+                raise ValueError(f"Snapshot symbol mismatch at index {s}")
+            bk = &self.books[s]
+            if bk.lower_px != <int64_t>sym_rows[s]["lower_px"] or bk.upper_px != <int64_t>sym_rows[s]["upper_px"]:
+                raise ValueError("Snapshot price cage mismatch")
+
+        # 1. Clear all balances, order slots, hash table, and price levels
+        memset(self.cash_avail, 0, <size_t>self.max_accounts * sizeof(int64_t))
+        memset(self.cash_frozen, 0, <size_t>self.max_accounts * sizeof(int64_t))
+        memset(self.sec_avail, 0, <size_t>self.max_symbols * <size_t>self.max_accounts * sizeof(int64_t))
+        memset(self.sec_frozen, 0, <size_t>self.max_symbols * <size_t>self.max_accounts * sizeof(int64_t))
+        memset(self.sec_initial_custody, 0, <size_t>self.max_symbols * sizeof(int64_t))
+        memset(self.arena, 0, <size_t>self.arena_cap * sizeof(OrderSlot))
+        memset(self.hash_keys, 0, <size_t>self.hash_cap * sizeof(int64_t))
+        self.hash_used = 0
+        self.active_order_count = 0
+        self.ring_write_pos = 0
+        self.ring_read_pos = 0
+
+        for i in range(self.arena_cap):
+            self.free_stack[i] = self.arena_cap - 1 - i
+        self.free_top = self.arena_cap
+
+        for s in range(self.num_symbols):
+            bk = &self.books[s]
+            for idx in range(bk.num_ticks):
+                bk.bid_levels[idx].total_qty = 0
+                bk.bid_levels[idx].order_count = 0
+                bk.bid_levels[idx].head_slot = NULL_SLOT
+                bk.bid_levels[idx].tail_slot = NULL_SLOT
+                bk.ask_levels[idx].total_qty = 0
+                bk.ask_levels[idx].order_count = 0
+                bk.ask_levels[idx].head_slot = NULL_SLOT
+                bk.ask_levels[idx].tail_slot = NULL_SLOT
+            bk.best_bid_idx = -1
+            bk.best_ask_idx = bk.num_ticks
+            bk.last_px = <int64_t>sym_rows[s]["last_px"]
+            bk.cum_volume = <int64_t>sym_rows[s]["cum_volume"]
+            bk.cum_turnover_micro = <int64_t>sym_rows[s]["cum_turnover_micro"]
+            self.sec_initial_custody[s] = <int64_t>sym_rows[s]["sec_initial_custody"]
+
+        # 2. Restore scalars
+        cdef dict sc = state["scalars"]
+        self.maker_fee_ppm = <int64_t>sc["maker_fee_ppm"]
+        self.taker_fee_ppm = <int64_t>sc["taker_fee_ppm"]
+        self.max_fee_ppm = self.maker_fee_ppm if self.maker_fee_ppm >= self.taker_fee_ppm else self.taker_fee_ppm
+        self.exchange_fee_revenue = <int64_t>sc["exchange_fee_revenue"]
+        self.equity_initial_issuance = <int64_t>sc["equity_initial_issuance"]
+        self.seq_id = <int64_t>sc["seq_id"]
+        self.total_trades = <int64_t>sc["total_trades"]
+        self.total_cancels = <int64_t>sc["total_cancels"]
+        self.stp_intercept_count = <int64_t>sc.get("stp_intercept_count", 0)
+        self.fok_rollback_count = <int64_t>sc.get("fok_rollback_count", 0)
+        self.fok_stp_rollback_count = <int64_t>sc.get("fok_stp_rollback_count", 0)
+        self.five_lvl_ioc_cancel_count = <int64_t>sc.get("five_lvl_ioc_cancel_count", 0)
+        self.post_only_cancel_count = <int64_t>sc.get("post_only_cancel_count", 0)
+        self.rejected_cash_count = <int64_t>sc.get("rejected_cash_count", 0)
+        self.rejected_pos_count = <int64_t>sc.get("rejected_pos_count", 0)
+        self.rejected_band_count = <int64_t>sc.get("rejected_band_count", 0)
+
+        # 3. Restore account cash & security balances
+        for acc_py, ca_py, cf_py in state["cash_balances"]:
+            acc_id = <int32_t>acc_py
+            self.cash_avail[acc_id] = <int64_t>ca_py
+            self.cash_frozen[acc_id] = <int64_t>cf_py
+
+        for s_py, acc_py, sa_py, sf_py in state["sec_balances"]:
+            s = <int32_t>s_py
+            acc_id = <int32_t>acc_py
+            self.sec_avail[s * self.max_accounts + acc_id] = <int64_t>sa_py
+            self.sec_frozen[s * self.max_accounts + acc_id] = <int64_t>sf_py
+
+        # 4. Re-link FIFO resting orders
+        cdef OrderSlot* ns
+        cdef PriceLevelNode* rest_lvl
+        cdef int64_t oid, lpx, oqty, fcash, tns
+        for oid_py, acc_py, s_py, side_py, lpx_py, oqty_py, fcash_py, tns_py in state["resting_orders"]:
+            if self.free_top == 0:
+                if self._grow_arena_nogil() < 0:
+                    raise MemoryError("Failed to grow arena during snapshot restore")
+            self.free_top -= 1
+            new_slot = self.free_stack[self.free_top]
+            oid = <int64_t>oid_py
+            acc_id = <int32_t>acc_py
+            s = <int32_t>s_py
+            side_i = <int8_t>side_py
+            lpx = <int64_t>lpx_py
+            oqty = <int64_t>oqty_py
+            fcash = <int64_t>fcash_py
+            tns = <int64_t>tns_py
+
+            ns = &self.arena[new_slot]
+            ns.order_id = oid
+            ns.account_id = acc_id
+            ns.sym_id = s
+            ns.side = side_i
+            ns.limit_px = lpx
+            ns.open_qty = oqty
+            ns.frozen_cash = fcash
+            ns.ts_ns = tns
+            ns.next_slot = NULL_SLOT
+
+            bk = &self.books[s]
+            idx = <int32_t>((lpx - bk.lower_px) // bk.tick_step)
+            if side_i == 1:
+                rest_lvl = &bk.bid_levels[idx]
+                if idx > bk.best_bid_idx:
+                    bk.best_bid_idx = idx
+            else:
+                rest_lvl = &bk.ask_levels[idx]
+                if idx < bk.best_ask_idx:
+                    bk.best_ask_idx = idx
+
+            ns.prev_slot = rest_lvl.tail_slot
+            if rest_lvl.tail_slot == NULL_SLOT:
+                rest_lvl.head_slot = new_slot
+            else:
+                self.arena[rest_lvl.tail_slot].next_slot = new_slot
+            rest_lvl.tail_slot = new_slot
+            rest_lvl.total_qty += oqty
+            rest_lvl.order_count += 1
+            self.active_order_count += 1
+            self._hash_put_nogil(oid, new_slot)
+
+        return self.verify_global_invariants()

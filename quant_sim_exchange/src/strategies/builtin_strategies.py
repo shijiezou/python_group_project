@@ -43,7 +43,9 @@ class IsomorphicContext(Protocol):
 
     def position_available(self, symbol: str) -> int: ...
 
-    def history_last_prices(self, symbol: str, lookback: int) -> np.ndarray: ...
+    def history_last_prices(
+        self, symbol: str, lookback: int, adjusted: bool = True
+    ) -> np.ndarray: ...
 
     def submit_order(
         self,
@@ -213,6 +215,9 @@ class LiveExchangeStrategyAdapter(IsomorphicContext):
         self._history: dict[str, deque[int]] = {
             s: deque(maxlen=history_capacity) for s in exchange.id_to_sym
         }
+        self._adj_history: dict[str, deque[int]] = {
+            s: deque(maxlen=history_capacity) for s in exchange.id_to_sym
+        }
 
     @property
     def account_id(self) -> int:
@@ -228,8 +233,11 @@ class LiveExchangeStrategyAdapter(IsomorphicContext):
         sid = self._exchange.sym_to_id[symbol]
         return int(self._exchange.get_sec_available(self._account_id, sid))
 
-    def history_last_prices(self, symbol: str, lookback: int) -> np.ndarray:
-        buf = self._history.get(symbol)
+    def history_last_prices(
+        self, symbol: str, lookback: int, adjusted: bool = True
+    ) -> np.ndarray:
+        source = self._adj_history if adjusted else self._history
+        buf = source.get(symbol)
         if not buf:
             arr = np.empty(0, dtype=np.int64)
             arr.flags.writeable = False
@@ -278,12 +286,15 @@ class LiveExchangeStrategyAdapter(IsomorphicContext):
     def step_from_live_snapshot(
         self, strategy: IsomorphicStrategy, symbol: str, ts_ns: int,
         *, reference_px_tick: int | None = None, interval_volume: int = 0,
+        adj_factor_ppm: int = 1_000_000,
     ) -> None:
         self.set_clock(ts_ns)
         sid = self._exchange.sym_to_id[symbol]
         snap = self._exchange.snapshot_l2(sid, 2)
         lpx = int(snap["last_price_tick"]) if reference_px_tick is None else reference_px_tick
+        adj_px = (lpx * adj_factor_ppm + 500_000) // 1_000_000
         self._history.setdefault(symbol, deque(maxlen=4096)).append(lpx)
+        self._adj_history.setdefault(symbol, deque(maxlen=4096)).append(adj_px)
         bid_px, bid_q = (snap["bids"][0][0], snap["bids"][0][1]) if snap["bids"] else (lpx - 10, 0)
         ask_px, ask_q = (snap["asks"][0][0], snap["asks"][0][1]) if snap["asks"] else (lpx + 10, 0)
         tv = TickView(

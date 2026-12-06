@@ -8,6 +8,7 @@ build/
 *.egg-info/
 *.pyd
 *.so
+*.bak
 /data/
 /src/matching/_fast_core.c
 /src/matching/_fast_core.html
