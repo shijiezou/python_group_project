@@ -1,0 +1,2627 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>久留美模拟器 · Kurumi Microstructure Survival Theater</title>
+  <style>
+    :root {
+      --bg-canvas: #08090a;
+      --bg-surface: #0f1012;
+      --bg-elevated: #15171b;
+      --bg-glass: rgba(15, 16, 18, 0.88);
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --text-primary: #f5f6f8;
+      --text-secondary: #9ba1ab;
+      --text-muted: #666c77;
+      --accent-violet: #8b7cf6;
+      --accent-violet-soft: rgba(139, 124, 246, 0.16);
+      --up-green: #22c55e;
+      --up-soft: rgba(34, 197, 94, 0.15);
+      --down-red: #f43f5e;
+      --down-soft: rgba(244, 63, 94, 0.16);
+      --warn-amber: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.16);
+      --cyan-ice: #38bdf8;
+      --font-sans: "Inter", "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      overflow: hidden;
+      user-select: none;
+    }
+    .mono, .num {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .app-shell {
+      display: grid;
+      grid-template-rows: auto minmax(0, 1fr);
+      height: 100vh;
+      width: 100vw;
+    }
+
+    /* ==================== 1. TOP SURVIVAL ALERT BAR ==================== */
+    .survival-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 8px 14px;
+      background: linear-gradient(180deg, #121317 0%, #0c0d10 100%);
+      border-bottom: 1px solid var(--border-subtle);
+      flex-wrap: wrap;
+    }
+    .survival-bar.danger-flash {
+      animation: barDangerPulse 0.9s infinite alternate;
+    }
+    @keyframes barDangerPulse {
+      from { box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.25); background: #140d10; }
+      to   { box-shadow: inset 0 0 22px rgba(244, 63, 94, 0.45); background: #220d13; }
+    }
+
+    .brand-cluster {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .back-link {
+      color: var(--text-secondary);
+      text-decoration: none;
+      padding: 4px 8px;
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      font-size: 12px;
+      transition: all 0.15s;
+    }
+    .back-link:hover {
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+      background: var(--bg-elevated);
+    }
+    .game-logo {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .game-logo strong {
+      font-size: 14.5px;
+      letter-spacing: 0.02em;
+      color: #fff;
+    }
+    .game-logo span {
+      font-size: 11px;
+      color: var(--accent-violet);
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--accent-violet-soft);
+      font-weight: 600;
+    }
+
+    .chapter-pod {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 280px;
+      flex: 1 1 280px;
+      max-width: 430px;
+    }
+    .chapter-select {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .goal-progress-box {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .goal-progress-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-secondary);
+    }
+    .bar-track {
+      height: 7px;
+      background: rgba(255, 255, 255, 0.07);
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.25s ease, background-color 0.25s ease;
+    }
+    .goal-fill {
+      background: linear-gradient(90deg, #6366f1, #a855f7, #ec4899);
+    }
+
+    .leverage-pod {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pod-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-right: 2px;
+    }
+    .lev-btn {
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      border: 1px solid var(--border-subtle);
+      border-radius: 5px;
+      padding: 4px 9px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .lev-btn:hover:not(:disabled) {
+      color: #fff;
+      border-color: var(--border-strong);
+    }
+    .lev-btn.active {
+      background: var(--accent-violet);
+      color: #fff;
+      border-color: #a78bfa;
+      box-shadow: 0 0 10px rgba(139, 124, 246, 0.35);
+    }
+    .lev-btn.locked {
+      opacity: 0.42;
+      cursor: not-allowed;
+      border-style: dashed;
+    }
+
+    .margin-gauge-pod {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 270px;
+    }
+    .maint-meter {
+      width: 155px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .maint-fill-green { background: var(--up-green); }
+    .maint-fill-amber { background: var(--warn-amber); }
+    .maint-fill-red {
+      background: var(--down-red);
+      animation: blinkFast 0.45s infinite alternate;
+    }
+    @keyframes blinkFast {
+      from { opacity: 1; }
+      to   { opacity: 0.35; }
+    }
+
+    .safe-dist-pill {
+      display: flex;
+      flex-direction: column;
+      padding: 3px 9px;
+      border-radius: 6px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      min-width: 112px;
+    }
+    .safe-dist-pill small { font-size: 10.5px; color: var(--text-muted); }
+    .safe-dist-pill strong { font-size: 12.5px; }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--border-strong);
+      background: #1d2026;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-violet {
+      background: var(--accent-violet-soft);
+      border-color: rgba(139, 124, 246, 0.45);
+      color: #ddd6fe;
+    }
+    .btn-ice {
+      background: rgba(56, 189, 248, 0.13);
+      border-color: rgba(56, 189, 248, 0.4);
+      color: #bae6fd;
+    }
+    .btn-amber {
+      background: var(--warn-soft);
+      border-color: rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+    }
+
+    /* ==================== 2. MAIN 3-COLUMN THEATER GRID ==================== */
+    .theater-grid {
+      display: grid;
+      grid-template-columns: 278px minmax(0, 1fr) 324px;
+      gap: 8px;
+      padding: 8px;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .panel {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.015);
+    }
+    .panel-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+      letter-spacing: 0.02em;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+    .badge-danger { background: var(--down-soft); color: #fda4af; border-color: rgba(244, 63, 94, 0.4); }
+    .badge-warn   { background: var(--warn-soft); color: #fcd34d; border-color: rgba(245, 158, 11, 0.4); }
+    .badge-good   { background: var(--up-soft); color: #86efac; border-color: rgba(34, 197, 94, 0.4); }
+
+    /* ==================== LEFT: KURUMI CHARACTER & ECG POD ==================== */
+    .kurumi-pod {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px;
+      overflow-y: auto;
+    }
+    .kurumi-pod > :not(.game-news) { flex-shrink: 0; }
+    .portrait-stage {
+      --breathing-period: 6.5s;
+      position: relative;
+      background: #1a1821;
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      height: 218px;
+      overflow: hidden;
+      transition: background-color 0.4s ease, border-color 0.3s ease;
+    }
+    .portrait-stage[data-expr="SWEATING"] {
+      --breathing-period: 4.2s;
+      background-color: #26201d;
+    }
+    .portrait-stage[data-expr="PUPIL_QUAKE"] {
+      --breathing-period: 2.8s;
+      background-color: #2b171c;
+      border-color: rgba(244, 63, 94, 0.45);
+    }
+    .portrait-stage[data-expr="BANKRUPT_YANYI"] {
+      background-color: #1d151a;
+      border-color: rgba(244, 63, 94, 0.7);
+    }
+    .portrait-motion {
+      position: absolute;
+      inset: -5px;
+      transform: translate(var(--portrait-x, 0px), var(--portrait-y, 0px));
+      transition: transform 250ms ease-out;
+    }
+    .kurumi-portrait {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      object-position: center top;
+      transform-origin: 50% 12%;
+      transform: scale(1.3);
+      animation: kurumi-breathe var(--breathing-period) ease-in-out infinite alternate;
+    }
+    .portrait-stage[data-expr="BANKRUPT_YANYI"] .kurumi-portrait { animation-play-state: paused; }
+    @keyframes kurumi-breathe {
+      from { transform: translateY(2px) scale(1.3); }
+      to { transform: translateY(-2px) scale(1.35); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .portrait-stage, .portrait-motion { transition: none; }
+      .portrait-motion { transform: none; }
+      .kurumi-portrait { animation: none; }
+    }
+    .portrait-credit { color: var(--text-secondary); font-size: 11px; }
+
+    .sweat-drop-anim {
+      animation: sweatSlide 1.6s ease-in-out infinite;
+    }
+    @keyframes sweatSlide {
+      0%   { transform: translateY(0); opacity: 0.2; }
+      50%  { transform: translateY(5px); opacity: 1; }
+      100% { transform: translateY(9px); opacity: 0; }
+    }
+    .soul-wisp-anim {
+      animation: soulFloat 2.4s ease-in-out infinite;
+    }
+    @keyframes soulFloat {
+      0%, 100% { transform: translateY(0) rotate(-3deg); opacity: 0.75; }
+      50%      { transform: translateY(-8px) rotate(4deg); opacity: 1; }
+    }
+
+    .expr-tag-overlay {
+      position: absolute;
+      z-index: 1;
+      top: 7px;
+      left: 8px;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgba(8, 9, 10, 0.78);
+      border: 1px solid var(--border-subtle);
+      color: #e2e8f0;
+    }
+    .hunter-radar-overlay {
+      position: absolute;
+      z-index: 1;
+      top: 7px;
+      right: 8px;
+      font-size: 10.5px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(244, 63, 94, 0.2);
+      border: 1px solid rgba(244, 63, 94, 0.45);
+      color: #fda4af;
+    }
+
+    .vn-speech-box {
+      background: linear-gradient(180deg, rgba(24, 26, 34, 0.95), rgba(15, 16, 21, 0.95));
+      border: 1px solid rgba(139, 124, 246, 0.28);
+      border-left: 3px solid var(--accent-violet);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.48;
+      color: #e5e7eb;
+      min-height: 62px;
+    }
+    .vn-speaker {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #c4b5fd;
+      margin-bottom: 3px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .ecg-box {
+      background: #07090c;
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 6px 8px;
+    }
+    .ecg-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      margin-bottom: 4px;
+    }
+    #ecgCanvas {
+      width: 100%;
+      height: 54px;
+      display: block;
+      border-radius: 4px;
+      background:
+        linear-gradient(rgba(34, 197, 94, 0.05) 1px, transparent 1px) 0 0 / 12px 12px,
+        linear-gradient(90deg, rgba(34, 197, 94, 0.05) 1px, transparent 1px) 0 0 / 12px 12px;
+    }
+
+    .san-box {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 6px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .debuff-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .debuff-item {
+      font-size: 11px;
+      padding: 4px 6px;
+      border-radius: 4px;
+      background: var(--down-soft);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      color: #fecdd3;
+    }
+    .skill-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-top: auto;
+    }
+    .skill-btn {
+      padding: 7px 8px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      text-align: center;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .skill-btn small { font-weight: 400; font-size: 10px; opacity: 0.82; }
+
+    /* ==================== CENTER: K-LINE CHART + BLOTTER ==================== */
+    .center-col {
+      display: grid;
+      grid-template-rows: auto auto auto minmax(min-content, 1fr);
+      gap: 8px;
+      min-height: 0;
+      min-width: 0;
+      overflow-y: auto;
+      container-type: inline-size;
+      scrollbar-gutter: stable;
+    }
+    .center-bottom {
+      display: grid;
+      grid-template-columns: minmax(0, 1.9fr) minmax(220px, 1fr);
+      gap: 8px;
+      min-height: 176px;
+    }
+    .center-bottom .panel-head { flex-wrap: wrap; gap: 5px; }
+    .center-bottom .table-scroll table { white-space: nowrap; }
+    @container (max-width: 735px) {
+      .center-bottom {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(160px, 1.35fr) minmax(135px, 1fr);
+        min-height: 303px;
+      }
+    }
+    .sym-strip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 10px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+    }
+    .sym-tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .sym-tab {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .sym-tab.active {
+      color: #fff;
+      border-color: var(--accent-violet);
+      background: var(--accent-violet-soft);
+    }
+
+    .game-watch-frame { width: 100%; height: 500px; flex: 0 0 auto; background: #111112; }
+    .game-watch-frame iframe { width: 100%; height: 100%; display: block; border: 0; }
+    .game-tempo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .game-tempo .input { width: 70px; }
+    .game-tempo-status { color: var(--text-secondary); min-height: 1em; }
+    .legacy-game-note { flex-basis: 100%; color: var(--text-secondary); }
+    .legacy-game-note a { color: var(--accent-violet); }
+    .game-tape { position: absolute; inset: 0; overflow: auto; }
+    .game-tape table { width: 100%; }
+    .game-tape th { position: sticky; top: 0; background: var(--bg-surface); }
+    #gameDepth .px-up, #gameTape .px-up { color: #f58288; }
+    #gameDepth .px-down, #gameTape .px-down { color: #69c9a0; }
+
+    .blotter-tabs {
+      display: flex;
+      gap: 6px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-secondary);
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--bg-elevated);
+      border-color: var(--border-subtle);
+      color: #fff;
+    }
+    .table-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0 6px 6px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+    th {
+      text-align: left;
+      color: var(--text-muted);
+      font-weight: 500;
+      padding: 5px 6px;
+      border-bottom: 1px solid var(--border-subtle);
+      position: sticky;
+      top: 0;
+      background: var(--bg-surface);
+    }
+    td {
+      padding: 5px 6px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    }
+    .num-r { text-align: right; }
+    .px-up { color: var(--up-green); }
+    .px-down { color: var(--down-red); }
+
+    /* ==================== RIGHT: 10-LEVEL BOOK + LEVERAGED TICKET ==================== */
+    .right-col {
+      display: grid;
+      grid-template-rows: auto auto;
+      align-content: start;
+      gap: 8px;
+      min-height: 0;
+      overflow-y: auto;
+    }
+    .market-pane {
+      position: relative;
+      --ob-row-height: 19px;
+    }
+    #gameDepth[hidden] {
+      display: flex !important;
+      visibility: hidden;
+    }
+    .ob-container {
+      display: flex;
+      flex-direction: column;
+      flex: 0 1 auto;
+      min-height: 0;
+      font-size: 11.5px;
+    }
+    .book-step {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      color: var(--text-secondary);
+    }
+    .book-controls { display: flex; flex-wrap: wrap; }
+    .book-step select {
+      padding: 3px 6px;
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      background: #15171b;
+      color: var(--text-primary);
+      font: inherit;
+    }
+    .ob-header-row, .ob-row {
+      display: grid;
+      grid-template-columns: 42px 1fr 1fr 44px;
+      padding: 2px 8px;
+      align-items: center;
+      position: relative;
+    }
+    .ob-header-row {
+      color: var(--text-muted);
+      font-size: 10.5px;
+      padding: 4px 8px;
+      border-bottom: 1px solid var(--border-subtle);
+      overflow-y: hidden;
+    }
+    .ob-header-row, .ob-ladder { scrollbar-gutter: stable; scrollbar-width: thin; }
+    .ob-ladder {
+      display: flex;
+      flex-direction: column;
+      flex: 0 0 calc(10 * var(--ob-row-height));
+      overflow-y: auto;
+    }
+    .ob-row {
+      flex: 0 0 var(--ob-row-height);
+    }
+    .ob-row:not(.ob-empty) { cursor: pointer; }
+    .ob-row:not(.ob-empty):hover { background: rgba(255, 255, 255, 0.05); }
+    .ob-empty { color: var(--text-muted); }
+    .ob-depth-bg {
+      position: absolute;
+      right: 0;
+      top: 1px;
+      bottom: 1px;
+      pointer-events: none;
+      opacity: 0.2;
+    }
+    .ob-mid-banner {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      padding: 5px 10px;
+      border-top: 1px solid var(--border-subtle);
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .ob-mid-banner strong { font-size: 15px; }
+
+    .ticket-panel {
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .side-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    .side-btn {
+      padding: 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .side-btn.buy-active {
+      background: rgba(34, 197, 94, 0.2);
+      border-color: var(--up-green);
+      color: #86efac;
+    }
+    .side-btn.sell-active {
+      background: rgba(244, 63, 94, 0.2);
+      border-color: var(--down-red);
+      color: #fda4af;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 62px 1fr;
+      align-items: center;
+      gap: 6px;
+    }
+    .form-row label { color: var(--text-secondary); font-size: 11.5px; }
+    .input, .select {
+      width: 100%;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 5px;
+      color: var(--text-primary);
+      padding: 5px 8px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+    }
+    .pct-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 5px;
+    }
+    .pct-btn {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+      border-radius: 4px;
+      padding: 3px 0;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+    }
+    .pct-btn:hover { color: #fff; border-color: var(--border-strong); }
+
+    .submit-order-btn {
+      width: 100%;
+      padding: 8px;
+      border-radius: 6px;
+      border: none;
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      color: #fff;
+    }
+    .submit-buy { background: #16a34a; }
+    .submit-buy:hover { background: #22c55e; }
+    .submit-sell { background: #e11d48; }
+    .submit-sell:hover { background: #f43f5e; }
+
+    .close-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .btn-close-pos {
+      width: 100%;
+      padding: 6px;
+      border-radius: 6px;
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      color: #fde68a;
+      font-weight: 600;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .tilt-tempt-box {
+      background: rgba(244, 63, 94, 0.16);
+      border: 1px solid rgba(244, 63, 94, 0.55);
+      border-radius: 6px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .btn-tempt-double {
+      width: 100%;
+      padding: 6px;
+      border-radius: 5px;
+      border: 1px solid #fb7185;
+      background: linear-gradient(90deg, #be123c, #e11d48);
+      color: #fff;
+      font-weight: 700;
+      font-size: 11.5px;
+      cursor: pointer;
+      animation: barDangerPulse 0.6s infinite alternate;
+    }
+
+    .game-news {
+      flex: 1 1 180px;
+      min-height: 136px;
+      font-size: 12px;
+    }
+    .game-news .panel-title { margin: 0; }
+    .news-actions { display: flex; align-items: center; gap: 5px; }
+    .news-filter-form { padding: 12px; }
+    .news-filter-form fieldset {
+      margin: 0 0 8px;
+      padding: 0;
+      border: 0;
+    }
+    .news-filter-form legend { margin-bottom: 6px; color: var(--text-secondary); }
+    .news-filter-symbols {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 4px 8px;
+    }
+    .news-filter-form label { display: flex; align-items: center; gap: 6px; padding: 4px 0; cursor: pointer; }
+    .news-filter-form input { accent-color: var(--accent-violet); }
+    .news-filter-presets { display: flex; gap: 6px; margin-top: 10px; }
+    .event-execution .panel-title { margin: 0; }
+    .event-execution-body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+    .event-trade-result {
+      margin: 0;
+      padding: 7px 10px;
+      color: var(--text-secondary);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    .event-trade-result.px-up { color: var(--up-green); }
+    .event-trade-result.px-down { color: var(--down-red); }
+    .event-execution-choice { display: block; margin: 7px 10px 0; font-size: 12px; }
+    .event-settlements { margin: 0; padding: 0; list-style: none; }
+    .event-settlements li { padding: 6px 10px; border-top: 1px solid var(--border-subtle); font-size: 11.5px; color: var(--text-secondary); }
+    .event-budget-hint { color: var(--text-secondary); font-size: 12px; }
+    .game-news-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+    }
+    .game-news-scroll:focus-visible { outline-offset: -2px; }
+    .game-news-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .news-chip {
+      padding: 7px 10px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+    .news-chip + .news-chip { border-top: 1px solid var(--border-subtle); }
+    .news-chip.DANGER { color: #fda4af; }
+    .news-chip.WARN   { color: #fcd34d; }
+    .news-chip.GOOD   { color: #86efac; }
+    .institution-dialog {
+      width: min(450px, calc(100% - 24px));
+      max-height: 85dvh;
+      padding: 0;
+      color: var(--text-primary);
+      overflow: auto;
+    }
+    .institution-dialog:not([open]) { display: none; }
+    .institution-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+    .institution-dialog section { padding: 12px; border-top: 1px solid var(--border-subtle); }
+    .institution-dialog section h3 { margin: 0 0 6px; font-size: 13px; }
+    .institution-dialog section p { margin: 6px 0; color: var(--text-secondary); font-size: 12px; }
+    .institution-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .institution-actions .input { width: auto; max-width: 100%; }
+    @media (max-width: 950px) {
+      html, body { overflow-y: auto; }
+      .app-shell { height: auto; min-height: 100dvh; width: 100%; }
+      .theater-grid { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+      .center-col { order: -1; overflow: visible; grid-template-rows: auto auto auto auto; scrollbar-gutter: auto; }
+      .right-col { overflow: visible; }
+      .game-news { flex: none; height: 210px; }
+      .sym-strip { flex-wrap: wrap; }
+      .sym-tabs { flex-wrap: nowrap; overflow-x: auto; min-width: 0; width: 100%; }
+      .sym-tab { flex: none; white-space: nowrap; }
+      #regimeBadge { white-space: nowrap; }
+    }
+
+    /* ==================== 4. MODALS (VN EVENT & NEWSPAPER REPORT) ==================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(4, 5, 8, 0.76);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 60;
+    }
+    .modal-backdrop[hidden] { display: none !important; }
+
+    .vn-modal-card {
+      width: min(560px, 92vw);
+      max-height: calc(100dvh - 24px);
+      overflow: auto;
+      background: #15151c;
+      border: 1px solid rgba(139, 124, 246, 0.55);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+    }
+    .vn-choice-list {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      margin-top: 16px;
+    }
+    .vn-choice-btn {
+      text-align: left;
+      padding: 11px 14px;
+      border-radius: 8px;
+      background: rgba(139, 124, 246, 0.12);
+      border: 1px solid rgba(139, 124, 246, 0.38);
+      color: #f3f4f6;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .vn-choice-btn:hover {
+      background: rgba(139, 124, 246, 0.26);
+      border-color: #a78bfa;
+    }
+    .vn-choice-detail { display: block; margin-top: 4px; color: #c5c3cf; font-size: 12px; font-weight: 400; line-height: 1.55; }
+
+    /* Kurumi Trading Daily Newspaper */
+    .newspaper-card {
+      width: min(720px, 94vw);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #f4f1ea;
+      color: #18181b;
+      border: 2px solid #27272a;
+      border-radius: 6px;
+      padding: 22px 26px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.85);
+    }
+    .news-masthead {
+      text-align: center;
+      border-bottom: 3px double #18181b;
+      padding-bottom: 10px;
+      margin-bottom: 14px;
+    }
+    .news-masthead h2 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: 0.06em;
+      font-weight: 800;
+    }
+    .news-submeta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: #52525b;
+      margin-top: 5px;
+      font-family: var(--font-mono);
+    }
+    .rank-stamp {
+      display: inline-block;
+      padding: 5px 14px;
+      border: 2px solid #b91c1c;
+      color: #b91c1c;
+      font-weight: 800;
+      font-size: 15px;
+      border-radius: 4px;
+      transform: rotate(-1.5deg);
+      background: rgba(185, 28, 28, 0.06);
+    }
+    .paper-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 14px 0;
+    }
+    .paper-stat {
+      border: 1px solid #a1a1aa;
+      padding: 8px 10px;
+      background: #faf8f4;
+    }
+    .paper-stat small { color: #52525b; font-size: 11px; display: block; }
+    .paper-stat strong { font-size: 15px; font-family: var(--font-mono); }
+
+    .attr-bar-row {
+      display: grid;
+      grid-template-columns: 150px 1fr 110px;
+      align-items: center;
+      gap: 10px;
+      margin: 7px 0;
+      font-size: 12px;
+    }
+    .attr-track {
+      height: 14px;
+      background: #e4e4e7;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .attr-fill { height: 100%; }
+
+    .toast-banner {
+      position: fixed;
+      bottom: 44px;
+      right: 16px;
+      padding: 9px 14px;
+      border-radius: 7px;
+      background: #181a20;
+      border: 1px solid var(--border-strong);
+      color: #fff;
+      font-size: 12px;
+      z-index: 80;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.5);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ==================== 1. TOP SURVIVAL ALERT BAR ==================== -->
+    <header id="survivalBar" class="survival-bar">
+      <div class="brand-cluster">
+        <a href="/" id="gameBackLink" class="back-link" title="返回专业模拟交易终端">← 返回交易所</a>
+        <div class="game-logo">
+          <strong>久留美模拟器</strong>
+          <span>MICROSTRUCTURE SURVIVAL</span>
+        </div>
+      </div>
+
+      <div class="chapter-pod">
+        <select id="chapterSelect" class="chapter-select" aria-label="选择剧情章节">
+          <option value="1">第 1 章 · 新手村的甜头</option>
+          <option value="2">第 2 章 · 决议之夜的双向插针</option>
+          <option value="3">第 3 章 · 猎杀止损的银座操盘手</option>
+          <option value="4">第 4 章 · 2,000 万终极偿债挑战</option>
+        </select>
+        <div class="goal-progress-box">
+          <div class="goal-progress-labels">
+            <span id="chapterGoalText">净资产 300,000 / 目标 303,000</span>
+            <strong id="chapterPctText" class="mono">50.0%</strong>
+          </div>
+          <div class="bar-track"><div id="chapterProgressBar" class="bar-fill goal-fill" style="width:50%"></div></div>
+        </div>
+      </div>
+
+      <div class="leverage-pod" role="group" aria-label="杠杆倍数切换">
+        <span class="pod-label">杠杆</span>
+        <button type="button" class="lev-btn active" data-lev="1" onclick="selectLeverage(1)">1x</button>
+        <button type="button" class="lev-btn" data-lev="5" onclick="selectLeverage(5)">5x</button>
+        <button type="button" class="lev-btn" data-lev="10" onclick="selectLeverage(10)">10x</button>
+        <button type="button" class="lev-btn" data-lev="20" onclick="selectLeverage(20)">20x</button>
+      </div>
+
+      <div class="margin-gauge-pod">
+        <div class="maint-meter">
+          <div class="goal-progress-labels">
+            <span>维持担保比例</span>
+            <strong id="maintRatioText" class="mono" style="color:var(--up-green)">∞ 无负债</strong>
+          </div>
+          <div class="bar-track">
+            <div id="maintRatioBar" class="bar-fill maint-fill-green" style="width:100%"></div>
+          </div>
+        </div>
+        <div class="safe-dist-pill">
+          <small>距强平价 (Safe Dist)</small>
+          <strong id="safeDistText" class="mono">安全 · 无强平线</strong>
+        </div>
+      </div>
+
+      <div class="top-actions">
+        <span id="wsBadge" class="badge">WS 连接中</span>
+        <button type="button" class="btn" onclick="restartCurrentChapter()">重开本章</button>
+        <button type="button" class="btn btn-violet" onclick="openNewspaperReport()">久留美日报</button>
+      </div>
+    </header>
+
+    <!-- ==================== 2. THREE-COLUMN WORKBENCH ==================== -->
+    <main class="theater-grid">
+      <!-- LEFT COLUMN: KURUMI STATUS POD -->
+      <aside class="panel kurumi-pod" aria-label="久留美心理与生理监控舱">
+        <div id="portraitStage" class="portrait-stage" data-expr="CONFIDENT_SMILE">
+          <span id="exprTag" class="expr-tag-overlay">状态 · 自信微笑</span>
+          <span id="hunterOverlay" class="hunter-radar-overlay" hidden>银座猎手盯盘中</span>
+
+          <div class="portrait-motion">
+            <img class="kurumi-portrait" src="/game/portrait.png" alt="动画版福贺久留美官方立绘" referrerpolicy="no-referrer" draggable="false"
+                 onerror="this.onerror = null; this.src = 'https://fxkurumi-info.com/assets/img/character/main_kurumi.png'">
+          </div>
+        </div>
+        <a class="portrait-credit" href="https://fxkurumi-info.com/#character" target="_blank" rel="noopener">角色立绘 · 动画官网</a>
+
+        <!-- Kurumi VN Dialogue Box -->
+        <div class="vn-speech-box">
+          <div class="vn-speaker">
+            <span>久留美 · KURUMI</span>
+            <span id="makerUnlockHint" class="mono">Maker 0 笔</span>
+          </div>
+          <div id="kurumiDialogue">「30 万本金入场！先观察十档盘口厚度吧♪」</div>
+        </div>
+
+        <!-- Real-Time ECG Waveform -->
+        <div class="ecg-box">
+          <div class="ecg-header">
+            <span class="muted" style="color:var(--text-secondary)">实时心电监护 (ECG)</span>
+            <strong id="bpmReadout" class="mono" style="color:var(--up-green)">72 BPM</strong>
+          </div>
+          <canvas id="ecgCanvas" width="244" height="54"></canvas>
+        </div>
+
+        <!-- SAN Gauge & Active Debuffs -->
+        <div class="san-box">
+          <div class="goal-progress-labels">
+            <span>理智值 (SAN)</span>
+            <strong id="sanReadout" class="mono">100 / 100</strong>
+          </div>
+          <div class="bar-track">
+            <div id="sanBar" class="bar-fill" style="width:100%; background:var(--cyan-ice);"></div>
+          </div>
+          <div id="debuffContainer" class="debuff-list">
+            <span style="font-size:11px; color:var(--text-muted)">精神稳定 · 无负面心理 Debuff</span>
+          </div>
+        </div>
+
+        <section class="panel game-news" aria-labelledby="gameNewsHeading">
+          <div class="panel-head">
+            <h2 class="panel-title" id="gameNewsHeading">游戏快讯</h2>
+            <div class="news-actions">
+              <button class="btn" id="openNewsFilter" type="button" aria-haspopup="dialog">筛选</button>
+              <button class="btn" id="openInstitution" type="button" hidden>情报与跟单</button>
+            </div>
+          </div>
+          <div class="game-news-scroll" tabindex="0" role="region" aria-label="模拟消息及核实结果">
+            <ul class="game-news-list" id="gameNewsList">
+              <li class="news-chip">等待游戏消息</li>
+            </ul>
+          </div>
+        </section>
+
+        <!-- Active Skills: Iced Americano & SL Regret Pill -->
+        <div class="skill-grid">
+          <button type="button" id="coffeeBtn" class="btn btn-ice skill-btn" onclick="drinkCoffee()">
+            <span>喝冰美式</span>
+            <small id="coffeeSub">+20 SAN · 就绪</small>
+          </button>
+          <button type="button" id="slRestoreBtn" class="btn btn-amber skill-btn" onclick="useSlRestore()">
+            <span>后悔药 (SL)</span>
+            <small id="slSub">剩余 1 次读档</small>
+          </button>
+        </div>
+      </aside>
+
+      <!-- CENTER COLUMN: SYMBOL BAR + K-LINE + ACCOUNT BLOTTER -->
+      <section class="center-col">
+        <div class="sym-strip">
+          <div id="symTabs" class="sym-tabs" role="group" aria-label="选择游戏标的"></div>
+          <span id="regimeBadge" class="badge">均衡流 · 1x</span>
+        </div>
+        <form class="game-tempo" id="gameTempo">
+          <label for="gameSpeed">时间倍率</label>
+          <input id="gameSpeed" class="input" type="number" min="0.25" max="20" step="any" value="1" required>
+          <span>×</span>
+          <button type="submit" class="btn" id="applyGameSpeed">应用</button>
+          <button type="button" class="btn" id="gamePause" onclick="toggleGamePause()">暂停</button>
+          <time id="gameMarketClock" class="mono"></time>
+          <span id="gameTempoStatus" class="game-tempo-status" role="status"></span>
+          <p class="legacy-game-note" id="legacyGameNote" hidden>
+            此页连接旧游戏账户。<a id="newGameLink" href="http://127.0.0.1:8771/game?from=terminal" hidden>打开新版游戏</a>
+          </p>
+        </form>
+
+        <div id="gameWatch" class="panel game-watch-frame">
+          <iframe id="gameWatchFrame" src="/?view=kurumi-chart" title="模拟交易盯盘与 K 线"></iframe>
+        </div>
+
+        <div class="center-bottom">
+          <section class="panel" aria-label="持仓与委托">
+            <div class="panel-head">
+              <div class="blotter-tabs">
+                <button type="button" id="tabPosBtn" class="tab-btn active" onclick="switchBlotter('pos')">杠杆持仓 & 负债</button>
+                <button type="button" id="tabOrdBtn" class="tab-btn" onclick="switchBlotter('ord')">当前活跃挂单 (<span id="ordCnt">0</span>)</button>
+              </div>
+              <div style="display:flex; align-items:center; gap:10px; font-size:11px;">
+                <span>融资负债 <strong id="debtReadout" class="mono">0.00</strong> 元</span>
+                <span id="auditBadge" class="badge badge-good">双录守恒 net_drift = 0</span>
+              </div>
+            </div>
+            <div id="posPane" class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>标的</th>
+                    <th class="num-r">净持仓(股)</th>
+                    <th class="num-r">融券负债</th>
+                    <th class="num-r">开仓均价</th>
+                    <th class="num-r">最新价</th>
+                    <th class="num-r">浮动盈亏(元)</th>
+                    <th class="num-r">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="posTbody"></tbody>
+              </table>
+            </div>
+            <div id="ordPane" class="table-scroll" hidden>
+              <table>
+                <thead>
+                  <tr>
+                    <th>委托号</th>
+                    <th>标的</th>
+                    <th>方向</th>
+                    <th class="num-r">委托价</th>
+                    <th class="num-r">未成交量</th>
+                    <th class="num-r">冻结资金</th>
+                    <th class="num-r">撤单</th>
+                  </tr>
+                </thead>
+                <tbody id="ordTbody"></tbody>
+              </table>
+            </div>
+          </section>
+          <section class="panel event-execution" aria-labelledby="eventExecutionHeading">
+            <div class="panel-head">
+              <h2 class="panel-title" id="eventExecutionHeading">事件执行</h2>
+              <span id="eventExecutionSymbol" class="mono" hidden></span>
+            </div>
+            <div class="event-execution-body" tabindex="0" role="region" aria-label="事件进度与近期结算">
+              <strong id="eventExecutionChoice" class="event-execution-choice" hidden></strong>
+              <p class="event-trade-result" id="eventTradeResult" role="status">本局暂无事件执行记录。</p>
+              <ul class="event-settlements" id="eventSettlements" aria-label="近期事件结算"></ul>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- RIGHT COLUMN: 10-LEVEL ORDER BOOK + LEVERAGED ORDER TICKET -->
+      <aside class="right-col">
+        <section class="panel">
+          <div class="panel-head">
+            <div class="blotter-tabs" role="group" aria-label="盘口与成交切换">
+              <button type="button" id="gameDepthTab" class="tab-btn active" aria-pressed="true" onclick="switchMarketList(false)">盘口</button>
+              <button type="button" id="gameTapeTab" class="tab-btn" aria-pressed="false" onclick="switchMarketList(true)">逐笔成交</button>
+              <button type="button" id="gameResync" class="tab-btn" onclick="resyncGameMarket()" disabled>补帧校验</button>
+            </div>
+            <span id="cageHint" class="mono" style="font-size:10.5px; color:var(--text-muted)">笼子 –</span>
+          </div>
+          <div class="market-pane">
+            <div class="ob-container" id="gameDepth">
+              <div class="book-controls">
+                <label class="book-step" for="gameBookStep">
+                  档距
+                  <select id="gameBookStep">
+                    <option value="1">原始档位</option>
+                    <option value="2">2 跳</option>
+                    <option value="5">5 跳</option>
+                    <option value="10">10 跳</option>
+                  </select>
+                </label>
+                <label class="book-step" for="gameBookDepth">
+                  每侧
+                  <select id="gameBookDepth">
+                    <option value="10">10 档</option>
+                    <option value="20">20 档</option>
+                    <option value="40">40 档</option>
+                  </select>
+                </label>
+              </div>
+              <div class="ob-header-row">
+                <span>档位</span><span class="num-r" id="obPriceHeading">价格</span><span class="num-r">挂单量</span><span class="num-r">笔数</span>
+              </div>
+              <div id="asksBook" class="ob-ladder" tabindex="0" aria-label="卖盘档位"></div>
+              <div class="ob-mid-banner">
+                <strong id="obMidPx" class="mono">–</strong>
+                <span id="obSpread" class="mono" style="font-size:11px; color:var(--text-secondary)">实际点差 –</span>
+              </div>
+              <div id="bidsBook" class="ob-ladder" tabindex="0" aria-label="买盘档位"></div>
+            </div>
+            <div class="game-tape" id="gameTape" tabindex="0" role="region" aria-label="游戏逐笔成交" hidden>
+              <table><thead><tr><th>时间</th><th>方向</th><th class="num-r">价格</th><th class="num-r">股数</th></tr></thead>
+              <tbody id="gameTapeRows"></tbody></table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel ticket-panel" aria-label="高杠杆委托面板">
+          <div class="side-switch">
+            <button type="button" id="sideBuyBtn" class="side-btn buy-active" onclick="setOrderSide('BUY')">买入做多 / 还券</button>
+            <button type="button" id="sideSellBtn" class="side-btn" onclick="setOrderSide('SELL')">卖出平多 / 融券</button>
+          </div>
+
+          <div class="form-row">
+            <label for="orderTypeSel">订单类型</label>
+            <select id="orderTypeSel" class="select" onchange="onOrderTypeChange()">
+              <option value="POST_ONLY">Post-Only (只做Maker)</option>
+              <option value="LIMIT" selected>限价委托 (LIMIT)</option>
+              <option value="MARKET_5LVL_IOC">五档市价 (扫盘IOC)</option>
+            </select>
+          </div>
+
+          <div class="form-row" id="priceFieldRow">
+            <label for="orderPriceInput">委托价格</label>
+            <input id="orderPriceInput" type="number" step="0.01" class="input" value="11.50">
+          </div>
+
+          <div class="form-row">
+            <label for="orderQtyInput">数量(股)</label>
+            <input id="orderQtyInput" type="number" step="100" min="100" class="input" value="1000">
+          </div>
+
+          <input id="posSlider" type="range" min="0" max="100" step="25" value="25" oninput="applyPositionPct(Number(this.value))" style="width:100%; accent-color:var(--accent-violet);">
+          <div class="pct-row">
+            <button type="button" class="pct-btn" onclick="applyPositionPct(25)">25%</button>
+            <button type="button" class="pct-btn" onclick="applyPositionPct(50)">50%</button>
+            <button type="button" class="pct-btn" onclick="applyPositionPct(75)">75%</button>
+            <button type="button" class="pct-btn" onclick="applyPositionPct(100)">100%</button>
+          </div>
+
+          <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--text-secondary);">
+            <span>可用杠杆购买力</span>
+            <strong id="buyingPowerText" class="mono">300,000 元</strong>
+          </div>
+
+          <button type="button" id="submitOrderBtn" class="submit-order-btn submit-buy" onclick="submitGameOrder(false)">
+            买入委托 (1x)
+          </button>
+
+          <div class="close-row">
+            <button type="button" id="closePosBtn" class="btn-close-pos" onclick="requestClosePosition()">
+              一键五档市价全平当前标的
+            </button>
+            <!-- SAN < 25 Tilt Hesitation & Double-Leverage Inducement -->
+            <div id="tiltTemptBox" class="tilt-tempt-box" hidden>
+              <div id="tiltCountdownText" style="font-size:11px; color:#fecdd3;">
+                SAN&lt;25 上头犹豫中 (1.5s)……真的要认赔割肉吗？！
+              </div>
+              <button type="button" class="btn-tempt-double" onclick="induceDoubleDownRevenge()">
+                不割了！自动升档加倍杠杆补仓回本！！
+              </button>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </main>
+
+  </div>
+
+  <dialog class="panel institution-dialog" id="institutionDialog" aria-labelledby="institutionTitle">
+    <div class="panel-head">
+      <strong class="panel-title" id="institutionTitle">海岬机构 · 情报与跟单</strong>
+      <button class="btn" type="button" onclick="document.getElementById('institutionDialog').close()">关闭</button>
+    </div>
+    <section>
+      <h3>购买内幕情报</h3>
+      <p id="intelPrice"></p>
+      <div class="institution-actions">
+        <button class="btn" type="button" id="buyNewsIntel">提前消息</button>
+        <button class="btn" type="button" id="buyMakerIntel">做市目标与防守价</button>
+      </div>
+      <p id="intelResult">暂无已购情报</p>
+    </section>
+    <section>
+      <h3>机构跟单</h3>
+      <p id="followTerms"></p>
+      <form class="institution-actions" id="institutionFollow">
+        <select class="input" id="followSymbol" aria-label="跟单标的"></select>
+        <label for="followBudget">预算（元）</label>
+        <input class="input" id="followBudget" type="number" step="1" value="10000" required>
+        <button class="btn" id="startFollow" type="submit">跟随买入</button>
+      </form>
+      <p id="followResult">暂无跟单</p>
+      <button class="btn" id="closeFollow" type="button" hidden>提前退出跟单</button>
+    </section>
+    <p class="panel-head" id="institutionStatus" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="newsFilterDialog" class="panel institution-dialog" aria-labelledby="newsFilterHeading">
+    <div class="panel-head">
+      <h2 class="panel-title" id="newsFilterHeading">筛选游戏快讯</h2>
+      <form method="dialog"><button class="btn" type="submit">完成</button></form>
+    </div>
+    <div class="news-filter-form">
+      <fieldset>
+        <legend>关注股票</legend>
+        <div class="news-filter-symbols" id="newsFilterSymbols"></div>
+      </fieldset>
+      <label><input type="checkbox" id="newsIncludeGeneral" checked> 市场与游戏通告</label>
+      <div class="news-filter-presets">
+        <button class="btn" id="newsShowAll" type="button">全部消息</button>
+        <button class="btn" id="newsShowActive" type="button">仅当前股票</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ==================== MODAL A: VISUAL-NOVEL BLACK SWAN EVENT CARD ==================== -->
+  <div id="eventModal" class="modal-backdrop" hidden>
+    <div class="vn-modal-card" role="dialog" aria-labelledby="evModalTitle">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span id="evModalSpeaker" class="badge badge-warn">财经急电</span>
+        <span id="evModalSymbol" class="mono" style="font-size:11px; color:var(--text-secondary)"></span>
+      </div>
+      <h3 id="evModalTitle" style="margin:6px 0 10px; font-size:17px; color:#fff;">宏观黑天鹅事件</h3>
+      <p id="evModalDialogue" style="margin:0; font-size:13px; line-height:1.6; color:#d1d5db;"></p>
+      <p class="event-budget-hint">事件开仓最多使用 5% 可用自有现金（上限 15,000 元），盈亏按实际成交结算。</p>
+      <p id="eventBudgetAmount" class="event-budget-hint mono" hidden></p>
+      <div id="evChoiceList" class="vn-choice-list"></div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL B: SETTLEMENT NEWSPAPER 《久留美交易日报》 ==================== -->
+  <div id="reportModal" class="modal-backdrop" hidden onclick="if(event.target===this) closeNewspaperReport()">
+    <article class="newspaper-card" role="dialog" aria-labelledby="paperTitle">
+      <header class="news-masthead">
+        <h2 id="paperTitle">久留美交易日报</h2>
+        <div class="news-submeta">
+          <span id="paperChapter">第 1 章</span>
+          <span>KURUMI MICROSTRUCTURE EDITION · Cython LOB Verified</span>
+          <span id="paperStatus">状态：进行中</span>
+        </div>
+      </header>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap;">
+        <div style="flex:1; min-width:240px;">
+          <div style="font-size:11.5px; color:#52525b; margin-bottom:4px;">本期微结构交易员评级称号</div>
+          <div id="paperRankStamp" class="rank-stamp">幸存的杠杆冲浪者</div>
+          <p id="paperVerdict" style="margin:10px 0 0; font-size:12.5px; line-height:1.55; color:#27272a;"></p>
+        </div>
+        <canvas id="paperEquityCanvas" width="250" height="86" style="border:1px solid #a1a1aa; background:#faf8f4;"></canvas>
+      </div>
+
+      <div class="paper-grid">
+        <div class="paper-stat"><small>期初本金 (CNY)</small><strong id="repInitEq">300,000.00</strong></div>
+        <div class="paper-stat"><small>期末净资产 (CNY)</small><strong id="repFinalEq">300,000.00</strong></div>
+        <div class="paper-stat"><small>被动Maker / 主动Taker</small><strong id="repMakerTaker">0 / 0</strong></div>
+        <div class="paper-stat"><small>强平次数 / 猎杀突袭</small><strong id="repLiqAmbush">0 / 0</strong></div>
+      </div>
+
+      <section style="border-top:1px solid #a1a1aa; padding-top:12px; margin-top:8px;">
+        <strong style="font-size:13px; display:block; margin-bottom:8px;">
+          闭环归因拆解：方向判断毛利 vs 真实五档冲击滑点 & 手续费吞噬
+        </strong>
+        <div class="attr-bar-row">
+          <span>策略方向判断毛利</span>
+          <div class="attr-track"><div id="barGross" class="attr-fill" style="width:50%; background:#16a34a;"></div></div>
+          <strong id="valGross" class="mono num-r">+0.00 元</strong>
+        </div>
+        <div class="attr-bar-row">
+          <span>五档盘口滑点吞噬</span>
+          <div class="attr-track"><div id="barSlip" class="attr-fill" style="width:0%; background:#e11d48;"></div></div>
+          <strong id="valSlip" class="mono num-r" style="color:#be123c">-0.00 元</strong>
+        </div>
+        <div class="attr-bar-row">
+          <span>交易佣金与融资利息</span>
+          <div class="attr-track"><div id="barFee" class="attr-fill" style="width:0%; background:#d97706;"></div></div>
+          <strong id="valFee" class="mono num-r" style="color:#b45309">-0.00 元</strong>
+        </div>
+        <div class="attr-bar-row" style="border-top:1px dashed #a1a1aa; padding-top:6px;">
+          <strong>最终账户净损益</strong>
+          <span class="mono" style="font-size:11px; color:#52525b;">恒等式残差 = 0 微元</span>
+          <strong id="valNet" class="mono num-r">0.00 元</strong>
+        </div>
+      </section>
+
+      <footer style="display:flex; justify-content:flex-end; gap:8px; margin-top:16px; border-top:2px solid #18181b; padding-top:12px;">
+        <button type="button" id="paperSlBtn" class="btn btn-amber" style="background:#fef3c7; color:#92400e; border-color:#d97706;" onclick="closeNewspaperReport(); useSlRestore();">
+          消耗后悔药 (SL 读档逆转)
+        </button>
+        <button type="button" id="paperNextBtn" class="btn btn-violet" style="background:#4f46e5; color:#fff;" onclick="advanceNextChapter()">
+          进入下一章挑战
+        </button>
+        <button type="button" class="btn" style="background:#27272a; color:#fff;" onclick="closeNewspaperReport()">
+          关闭日报
+        </button>
+      </footer>
+    </article>
+  </div>
+
+  <div id="toastBanner" class="toast-banner" hidden></div>
+
+  <script>
+    // ==================== STATE ====================
+    let gameState = null;
+    let activeSymbol = "SIM01";
+    let orderSide = "BUY";
+    let latestBook = null;
+    let ws = null;
+    let lastFrameSeq = 0;
+    let autoReportShownForStatus = null;
+    let closeHesitationTimer = null;
+    let lastNews = "";
+    let lastEventSettlements = "";
+    let lastEventCard = "";
+    let speedEditing = false;
+    let speedPending = false;
+    let speedRevision = 0;
+    let institutionRevision = 0;
+    let eventChoiceRevision = 0;
+    let eventChoicePending = false;
+    let institutionBusy = false;
+
+    // ECG Real-Time Animation State
+    let ecgPhase = 0;
+    const ecgSamples = new Float32Array(244);
+
+    const $ = (id) => document.getElementById(id);
+    const PRICE_SCALE = 10000;
+    const EVENT_CONSEQUENCES = {
+      ride_bull_pulse: "买入后，涨幅覆盖交易成本可盈利；若走势反转或涨幅抵不过费用，平仓会亏损。未成交则退回资金。",
+      calm_maker_spread: "买一挂单成交后，若能以更高价格卖出并覆盖手续费则获利；若价格继续下跌则可能亏损。未成交会撤单并退回资金。",
+      cancel_and_hedge: "减仓会降低后续下跌的损失，也会减少反弹的收益。卖出部分按成交价结算并扣费；无可卖持仓时只撤买单。",
+      tank_the_dump: "卖压落地后买入。后续反弹覆盖成本则获利，继续下跌则亏损；未成交则退回资金。",
+      sip_espresso_focus: "撤买单会释放相应冻结资金，原有持仓继续随行情浮动。",
+      gamble_volatility: "薄盘口反弹可能赚钱；继续下跌或滑点过大可能亏损。未成交则退回资金。",
+    };
+    const NEWS_FILTER_KEY = "kurumi-news-filter";
+    let newsFilter = { symbols: null, general: true };
+    try {
+      const saved = JSON.parse(localStorage.getItem(NEWS_FILTER_KEY));
+      if (saved && (saved.symbols === null || saved.symbols === "active" || Array.isArray(saved.symbols))) {
+        newsFilter = { symbols: saved.symbols, general: saved.general !== false };
+      }
+    } catch {}
+    const gameClock = new Intl.DateTimeFormat("zh-CN", {
+      timeZone: "Asia/Shanghai", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit"
+    });
+
+    function postChart(message) {
+      $("gameWatchFrame").contentWindow?.postMessage(message, location.origin);
+    }
+
+    function syncWatchChart() {
+      if (!gameState) return;
+      postChart({
+        type: "kurumi-chart-state", epoch: gameState.market_epoch, symbol: activeSymbol,
+        spec: gameState.symbols.find(spec => spec.symbol === activeSymbol),
+        position: gameState.positions.find(pos => pos.symbol === activeSymbol),
+        liquidation: gameState.margin.estimated_liq_price,
+        marks: gameState.chart_marks,
+        news: gameState.news_marks,
+      });
+    }
+
+    function renderSymbols(symbols) {
+      const strip = $("symTabs");
+      const key = symbols.map(spec => spec.symbol).join(",");
+      if (strip.dataset.symbols !== key) {
+        strip.dataset.symbols = key;
+        strip.replaceChildren(...symbols.map(spec => {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "sym-tab";
+          button.dataset.sym = spec.symbol;
+          button.textContent = `${spec.symbol} ${spec.name}${spec.fictional ? "（虚构）" : ""}`;
+          button.addEventListener("click", () => switchSymbol(spec.symbol));
+          return button;
+        }));
+      }
+      for (const button of strip.children) {
+        const chosen = button.dataset.sym === activeSymbol;
+        button.classList.toggle("active", chosen);
+        button.setAttribute("aria-pressed", String(chosen));
+      }
+      const selected = symbols.find(spec => spec.symbol === activeSymbol);
+      const bookStep = $("gameBookStep");
+      if (selected && bookStep.dataset.tick !== String(selected.tick_step)) {
+        $("orderPriceInput").step = selected.tick_step;
+        bookStep.dataset.tick = selected.tick_step;
+        for (const option of bookStep.options) {
+          const ticks = Number(option.value);
+          const label = `${(selected.tick_step * ticks).toFixed(priceDigits())} 元`;
+          option.textContent = ticks === 1 ? `${label}（原始）` : label;
+        }
+      }
+    }
+
+    async function applyGameTempo(action, values) {
+      const settingSpeed = action === "set_speed";
+      if (settingSpeed) {
+        speedRevision++;
+        speedPending = true;
+        $("applyGameSpeed").disabled = true;
+        $("gameTempoStatus").textContent = "正在应用倍率…";
+      }
+      try {
+        const result = await apiJson("/api/game/action", {
+          method: "POST", body: JSON.stringify({ action, ...values })
+        });
+        if (settingSpeed && $("gameSpeed").valueAsNumber === values.speed) speedEditing = false;
+        renderGameState(result.state);
+        if (settingSpeed) $("gameTempoStatus").textContent = `已应用 ${result.state.sim_speed}×`;
+      } catch (error) {
+        if (settingSpeed) $("gameTempoStatus").textContent = error.message;
+        showToast(error.message, true);
+      } finally {
+        if (settingSpeed) {
+          speedRevision++;
+          speedPending = false;
+          $("applyGameSpeed").disabled = false;
+        }
+      }
+    }
+
+    function toggleGamePause() {
+      if (gameState) applyGameTempo("toggle_pause", { running: !gameState.sim_running });
+    }
+
+    function showToast(msg, isError = false) {
+      const box = $("toastBanner");
+      box.textContent = msg;
+      box.style.borderColor = isError ? "#f43f5e" : "#8b7cf6";
+      box.hidden = false;
+      clearTimeout(showToast._tid);
+      showToast._tid = setTimeout(() => { box.hidden = true; }, 3200);
+    }
+
+    function fmtNum(n, digits = 2) {
+      if (n === null || n === undefined || Number.isNaN(Number(n))) return "–";
+      return Number(n).toLocaleString("zh-CN", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    }
+
+    function priceDigits() {
+      return gameState?.symbols.find(spec => spec.symbol === activeSymbol)?.tick_step === 0.001 ? 3 : 2;
+    }
+
+    // ==================== API CALLS ====================
+    async function apiJson(url, options = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `请求失败 (${res.status})`);
+      }
+      return data;
+    }
+
+    async function startChapter(chapterId) {
+      try {
+        autoReportShownForStatus = null;
+        const st = await apiJson("/api/game/start", {
+          method: "POST",
+          body: JSON.stringify({ chapter_id: Number(chapterId), symbol: activeSymbol }),
+        });
+        renderGameState(st);
+        await loadBook();
+        connectMarketWs();
+        showToast(`已载入 ${st.chapter.title}`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    function restartCurrentChapter() {
+      const ch = Number($("chapterSelect").value || 1);
+      startChapter(ch);
+    }
+
+    function advanceNextChapter() {
+      closeNewspaperReport();
+      const cur = gameState ? gameState.chapter.chapter_id : 1;
+      const next = cur < 4 ? cur + 1 : 4;
+      $("chapterSelect").value = String(next);
+      startChapter(next);
+    }
+
+    async function refreshGameState() {
+      try {
+        const symbol = activeSymbol;
+        const revision = speedRevision;
+        const deskRevision = institutionRevision;
+        const eventRevision = eventChoiceRevision;
+        const st = await apiJson(`/api/game/state?symbol=${encodeURIComponent(symbol)}`);
+        if (symbol === activeSymbol && revision === speedRevision && deskRevision === institutionRevision
+            && eventRevision === eventChoiceRevision) renderGameState(st);
+      } catch (_) {}
+    }
+
+    async function selectLeverage(lev) {
+      try {
+        const res = await apiJson("/api/game/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "set_leverage", leverage: lev }),
+        });
+        renderGameState(res.state);
+        showToast(`杠杆已切换至 ${lev}x`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function drinkCoffee() {
+      try {
+        const res = await apiJson("/api/game/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "drink_coffee" }),
+        });
+        renderGameState(res.state);
+        showToast(`冰美式入魂！SAN 恢复 +${res.coffee.restored}`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function useSlRestore() {
+      try {
+        const res = await apiJson("/api/game/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "use_sl_restore" }),
+        });
+        autoReportShownForStatus = null;
+        renderGameState(res.state);
+        await loadBook();
+        connectMarketWs();
+        showToast("命运回溯成功！已无损恢复盘口与账本至危机前夕");
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    async function chooseMacroEvent(choiceId) {
+      if (eventChoicePending) return;
+      eventChoicePending = true;
+      eventChoiceRevision++;
+      for (const button of $("evChoiceList").children) button.disabled = true;
+      try {
+        const res = await apiJson("/api/game/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "event_choice", choice_id: choiceId }),
+        });
+        renderGameState(res.state);
+        const result = $("eventTradeResult");
+        if (res.state.event_result) showToast(result.textContent);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        eventChoicePending = false;
+        eventChoiceRevision++;
+        for (const button of $("evChoiceList").children) button.disabled = false;
+      }
+    }
+
+    // ==================== ORDER & SAN DEBUFF INTERACTION ====================
+    function setOrderSide(side) {
+      orderSide = side;
+      $("sideBuyBtn").className = "side-btn" + (side === "BUY" ? " buy-active" : "");
+      $("sideSellBtn").className = "side-btn" + (side === "SELL" ? " sell-active" : "");
+      updateSubmitBtnLabel();
+    }
+
+    function onOrderTypeChange() {
+      const otype = $("orderTypeSel").value;
+      $("priceFieldRow").style.display = otype === "MARKET_5LVL_IOC" ? "none" : "grid";
+      updateSubmitBtnLabel();
+    }
+
+    function updateSubmitBtnLabel() {
+      const lev = gameState ? gameState.margin.leverage : 1;
+      const btn = $("submitOrderBtn");
+      btn.className = "submit-order-btn " + (orderSide === "BUY" ? "submit-buy" : "submit-sell");
+      btn.textContent = (orderSide === "BUY" ? "买入委托" : "卖出委托") + ` (${lev}x)`;
+    }
+
+    function applyPositionPct(pct) {
+      $("posSlider").value = String(pct);
+      if (!gameState) return;
+      const px = Number($("orderPriceInput").value) || (latestBook ? latestBook.last_price : 11.5);
+      if (px <= 0) return;
+      if (orderSide === "SELL" && gameState.margin.net_position_qty > 0) {
+        const raw = Math.floor((gameState.margin.net_position_qty * pct / 100) / 100) * 100;
+        $("orderQtyInput").value = String(Math.max(100, raw));
+      } else {
+        const bp = gameState.margin.available_buying_power_cny || 0;
+        const budget = bp * (pct / 100) * 0.98;
+        const lots = Math.max(1, Math.floor(budget / (px * 100)));
+        $("orderQtyInput").value = String(lots * 100);
+      }
+    }
+
+    async function submitGameOrder(doubleInducement = false) {
+      const otype = $("orderTypeSel").value;
+      const price = Number($("orderPriceInput").value);
+      const qty = Number($("orderQtyInput").value);
+      try {
+        const res = await apiJson("/api/game/action", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "place_order",
+            symbol: activeSymbol,
+            side: orderSide,
+            order_type: otype,
+            tif: otype === "MARKET_5LVL_IOC" ? "IOC" : "GTC",
+            price: otype === "MARKET_5LVL_IOC" ? null : price,
+            qty: qty,
+            double_leverage_inducement: doubleInducement,
+          }),
+        });
+        renderGameState(res.state);
+        const ord = res.order;
+        if (!ord.accepted) {
+          showToast(`委托被拒：${ord.reject_reason}`, true);
+        } else if (ord.tremor_offset_ticks !== 0) {
+          showToast(`SAN<50 手抖偏移 ${ord.tremor_offset_ticks > 0 ? '+' : ''}${ord.tremor_offset_ticks} Tick！实际委托价 ${ord.effective_price}`);
+        } else {
+          showToast(`委托已提交 (#${ord.order_id}) · 成交 ${ord.filled_qty} 股`);
+        }
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    function requestClosePosition(targetSymbol) {
+      const sym = targetSymbol || activeSymbol;
+      const psych = gameState ? gameState.psychology : null;
+      if (psych && psych.tilt_overhead) {
+        if (closeHesitationTimer) return;
+        const box = $("tiltTemptBox");
+        const txt = $("tiltCountdownText");
+        box.hidden = false;
+        let remMs = 1500;
+        txt.textContent = `SAN<25 上头犹豫延迟确认中 (1.5s)……手在发抖，真的要平仓认输吗？`;
+        closeHesitationTimer = setInterval(async () => {
+          remMs -= 100;
+          if (remMs > 0) {
+            txt.textContent = `SAN<25 上头犹豫延迟确认中 (${(remMs / 1000).toFixed(1)}s)……`;
+          } else {
+            clearInterval(closeHesitationTimer);
+            closeHesitationTimer = null;
+            box.hidden = true;
+            await executeClosePositionNow(sym);
+          }
+        }, 100);
+        return;
+      }
+      executeClosePositionNow(sym);
+    }
+
+    async function executeClosePositionNow(sym) {
+      try {
+        const res = await apiJson("/api/game/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "close_position", symbol: sym || activeSymbol }),
+        });
+        renderGameState(res.state);
+        showToast(`已执行五档市价平仓 (${res.order.filled_qty} 股)`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    function induceDoubleDownRevenge() {
+      if (closeHesitationTimer) {
+        clearInterval(closeHesitationTimer);
+        closeHesitationTimer = null;
+      }
+      $("tiltTemptBox").hidden = true;
+      const curPos = gameState ? gameState.margin.net_position_qty : 0;
+      setOrderSide(curPos < 0 ? "SELL" : "BUY");
+      $("orderTypeSel").value = "MARKET_5LVL_IOC";
+      onOrderTypeChange();
+      applyPositionPct(50);
+      submitGameOrder(true);
+    }
+
+    async function cancelRestingOrder(orderId) {
+      try {
+        const res = await apiJson("/api/game/action", {
+          method: "POST",
+          body: JSON.stringify({ action: "cancel_order", order_id: orderId }),
+        });
+        renderGameState(res.state);
+        showToast(`已撤销挂单 #${orderId}`);
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    function renderInstitution(st) {
+      const desk = st.institution;
+      $("openInstitution").hidden = !desk;
+      if (!desk) return;
+      const playing = st.game_status === "PLAYING";
+      $("intelPrice").textContent = `每条 ${fmtNum(desk.intel_price_cny, 0)} 元。每轮可买一条，公布后核实真伪。`;
+      $("buyNewsIntel").disabled = $("buyMakerIntel").disabled = institutionBusy || !playing || !desk.intel_available;
+      const intel = desk.research[0];
+      $("intelResult").textContent = intel
+        ? `${intel.symbol} · ${intel.message} ${intel.seconds_until_public ? `距公布约 ${intel.seconds_until_public} 秒。` : ""}${intel.status}`
+        : "暂无已购情报";
+
+      $("followTerms").textContent = `机构买入后按预算跟随，约 ${desk.hold_seconds} 个仿真秒后平仓。扣除交易手续费后的盈利分成 ${desk.share_percent}%，亏损由玩家承担。`;
+      const follow = desk.follow;
+      const select = $("followSymbol");
+      if (!select.options.length) {
+        for (const spec of st.symbols.filter(item => item.fictional)) {
+          select.add(new Option(`${spec.symbol} ${spec.name}`, spec.symbol));
+        }
+      }
+      const budget = $("followBudget");
+      budget.min = desk.min_budget_cny;
+      budget.max = desk.max_budget_cny;
+      $("startFollow").disabled = institutionBusy || Boolean(follow) || !playing;
+      const receipt = desk.last_settlement;
+      $("followResult").textContent = follow
+        ? `${follow.symbol} 持有 ${follow.quantity} 股 · 当前估值 ${fmtNum(follow.equity_cny)} 元 · ${follow.closing ? "正在平仓" : `约 ${follow.seconds_until_exit} 秒后平仓`}`
+        : receipt ? `${receipt.symbol} 已结算 · 玩家盈亏 ${fmtNum(receipt.player_pnl_cny)} 元 · 机构分成 ${fmtNum(receipt.share_cny)} 元` : "暂无跟单";
+      $("closeFollow").hidden = !follow;
+      $("closeFollow").disabled = institutionBusy || Boolean(follow?.closing);
+    }
+
+    async function institutionAction(action, fields = {}) {
+      if (institutionBusy) return;
+      institutionBusy = true;
+      institutionRevision++;
+      renderInstitution(gameState);
+      const note = $("institutionStatus");
+      try {
+        const result = await apiJson("/api/game/action", { method: "POST", body: JSON.stringify({ action, ...fields }) });
+        renderGameState(result.state);
+        note.textContent = action === "buy_intel" ? "情报已到账" : action === "start_follow" ? "已跟随机构买入"
+          : result.settlement ? "已完成结算" : "剩余持仓等待盘口成交";
+      } catch (error) {
+        note.textContent = error.message;
+      } finally {
+        institutionRevision++;
+        institutionBusy = false;
+        note.hidden = false;
+        renderInstitution(gameState);
+      }
+    }
+
+    function renderEventExecution(st) {
+      const node = $("eventTradeResult");
+      const pending = st.pending_event_card;
+      const result = pending ? null : st.event_result;
+      const symbol = pending?.symbol ?? result?.symbol;
+      $("eventExecutionSymbol").hidden = !symbol;
+      $("eventExecutionSymbol").textContent = symbol ?? "";
+      const choice = pending?.title ?? result?.choice?.split(" · ")[0];
+      $("eventExecutionChoice").hidden = !choice;
+      $("eventExecutionChoice").textContent = choice ?? "";
+      const trade = result?.trade;
+      let message = pending ? "等待选择，仿真已暂停。" : "本局暂无事件执行记录。";
+      if (result) {
+        const parts = [];
+        if (trade) {
+          parts.push(trade.status);
+          if (trade.entry_qty) parts.push(`成交 ${trade.entry_qty} 股`);
+          if (trade.pnl_cny != null) {
+            parts.push(`净盈亏 ${trade.pnl_cny > 0 ? "+" : ""}${fmtNum(trade.pnl_cny)} 元`);
+          } else {
+            parts.push(`资金占用 ${fmtNum(trade.budget_cny)} 元`);
+            if (trade.remaining_qty) parts.push(`剩余 ${trade.remaining_qty} 股`);
+          }
+        } else if (result.note) {
+          parts.push(result.note);
+        } else if (!result.cancelled && !result.reduced_qty) {
+          parts.push("暂无可撤买单或可减持仓，继续观望。");
+        } else {
+          parts.push(`撤销买单 ${result.cancelled} 笔`, `减仓 ${result.reduced_qty} 股`);
+          if (result.reduced_qty) {
+            parts.push(`均价 ${fmtNum(result.reduce_avg_price, 4)} 元`, `手续费 ${fmtNum(result.reduce_fee_cny)} 元`);
+          }
+        }
+        message = parts.join(" · ");
+      }
+      if (node.textContent !== message) node.textContent = message;
+      node.classList.toggle("px-up", trade?.pnl_cny > 0);
+      node.classList.toggle("px-down", trade?.pnl_cny < 0);
+
+      const settlements = st.news_feed.filter(item => item.tag === "事件交易结算")
+        .slice(trade?.pnl_cny != null ? 1 : 0);
+      const settlementKey = JSON.stringify(settlements);
+      if (settlementKey !== lastEventSettlements) {
+        lastEventSettlements = settlementKey;
+        $("eventSettlements").replaceChildren(...settlements.map(item => {
+          const row = document.createElement("li");
+          row.textContent = `${item.ts} · ${item.text}`;
+          return row;
+        }));
+      }
+    }
+
+    function renderEventCard(card, margin) {
+      $("eventModal").hidden = !card;
+      if (!card) {
+        lastEventCard = "";
+        return;
+      }
+      const budgetNode = $("eventBudgetAmount");
+      budgetNode.hidden = !card.choices.some(choice => ["ride_bull_pulse", "calm_maker_spread", "tank_the_dump", "gamble_volatility"].includes(choice.choice_id));
+      const selfFunded = Math.max(0, margin.cash_avail_micro - margin.cash_debt_micro - margin.accrued_interest_micro);
+      const budget = Math.min(15000, Math.floor(selfFunded / 20) / 1e6);
+      budgetNode.textContent = budget > 0 ? `本次事件开仓上限 ${fmtNum(budget)} 元，最大亏损为实际投入额。` : "当前没有可用于事件开仓的自有现金。";
+      const key = JSON.stringify(card);
+      if (key === lastEventCard) return;
+      lastEventCard = key;
+      $("evModalSpeaker").textContent = card.speaker;
+      $("evModalSymbol").textContent = [card.symbol, "仿真已暂停"].filter(Boolean).join(" · ");
+      $("evModalTitle").textContent = card.title;
+      $("evModalDialogue").textContent = card.dialogue;
+      $("evChoiceList").replaceChildren(...card.choices.map(choice => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "vn-choice-btn";
+        button.disabled = eventChoicePending;
+        button.textContent = choice.label;
+        const consequence = document.createElement("span");
+        consequence.className = "vn-choice-detail";
+        consequence.textContent = EVENT_CONSEQUENCES[choice.choice_id] ?? "";
+        button.append(consequence);
+        button.addEventListener("click", () => chooseMacroEvent(choice.choice_id));
+        return button;
+      }));
+    }
+
+    function filterStockCodes(st) {
+      if (newsFilter.symbols === "active") return [activeSymbol];
+      return newsFilter.symbols ?? st.symbols.map(stock => stock.symbol);
+    }
+
+    function renderGameNews(st) {
+      if (!st) return;
+      const selected = new Set(filterStockCodes(st));
+      const key = JSON.stringify([st.news_feed, [...selected], newsFilter.general, newsFilter.symbols]);
+      if (key === lastNews) return;
+      lastNews = key;
+      $("openNewsFilter").textContent = newsFilter.symbols === "active" ? "筛选 · 当前"
+        : selected.size === st.symbols.length && newsFilter.general ? "筛选" : `筛选 · ${selected.size} 支`;
+      const rows = st.news_feed.filter(item => {
+        const stocks = st.symbols.filter(stock => item.text.includes(stock.symbol) || (stock.name && item.text.includes(stock.name)));
+        return stocks.length ? stocks.some(stock => selected.has(stock.symbol)) : newsFilter.general;
+      }).map(item => {
+        const row = document.createElement("li");
+        row.className = `news-chip ${item.level}`;
+        row.textContent = `[${item.ts} · ${item.tag}] ${item.text}`;
+        return row;
+      });
+      if (!rows.length) {
+        const empty = document.createElement("li");
+        empty.className = "news-chip";
+        empty.textContent = "当前筛选下暂无快讯。";
+        rows.push(empty);
+      }
+      $("gameNewsList").replaceChildren(...rows);
+    }
+
+    function renderNewsFilter() {
+      const selected = new Set(filterStockCodes(gameState));
+      $("newsFilterSymbols").replaceChildren(...gameState.symbols.map(stock => {
+        const label = document.createElement("label");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.value = stock.symbol;
+        checkbox.checked = selected.has(stock.symbol);
+        label.append(checkbox, `${stock.name} ${stock.symbol}`);
+        return label;
+      }));
+      $("newsIncludeGeneral").checked = newsFilter.general;
+    }
+
+    function applyNewsFilter(symbols, general) {
+      newsFilter = { symbols, general };
+      try { localStorage.setItem(NEWS_FILTER_KEY, JSON.stringify(newsFilter)); } catch {}
+      renderGameNews(gameState);
+    }
+
+    // ==================== RENDER HUD ====================
+    function renderGameState(st) {
+      if (!st || st.market_epoch < (gameState?.market_epoch ?? -1)) return;
+      gameState = st;
+      renderInstitution(st);
+      renderEventExecution(st);
+      const ch = st.chapter;
+      const mg = st.margin;
+      const psy = st.psychology;
+      renderSymbols(st.symbols);
+      const customTempo = Number.isFinite(st.market_time);
+      $("legacyGameNote").hidden = customTempo;
+      $("gameSpeed").disabled = !customTempo;
+      $("applyGameSpeed").disabled = !customTempo || speedPending;
+      if (!speedEditing && document.activeElement !== $("gameSpeed")) $("gameSpeed").value = st.sim_speed;
+      $("gamePause").textContent = st.sim_running ? "暂停" : "继续";
+      $("gamePause").disabled = st.paused_for_event || st.is_liquidated || st.is_victory;
+      $("gameMarketClock").textContent = customTempo ? `仿真 ${gameClock.format(st.market_time * 1000)}` : "";
+
+      $("chapterSelect").value = String(ch.chapter_id);
+      $("chapterGoalText").textContent = `净资产 ${fmtNum(mg.net_equity_cny, 0)} / 目标 ${fmtNum(ch.target_equity_cny, 0)}`;
+      $("chapterPctText").textContent = `${ch.progress_pct.toFixed(1)}%`;
+      $("chapterProgressBar").style.width = `${Math.min(100, Math.max(2, ch.progress_pct))}%`;
+
+      // Leverage buttons
+      document.querySelectorAll(".lev-btn").forEach((btn) => {
+        const lv = Number(btn.dataset.lev);
+        const unlocked = mg.unlocked_leverages.includes(lv);
+        btn.classList.toggle("active", mg.leverage === lv);
+        btn.classList.toggle("locked", !unlocked);
+      });
+      updateSubmitBtnLabel();
+
+      // Maintenance Margin Ratio bar (Green >150%, Amber 130~150%, Flashing Red <130%)
+      const mRatio = mg.maint_ratio_pct;
+      const mBar = $("maintRatioBar");
+      const mTxt = $("maintRatioText");
+      const survBar = $("survivalBar");
+      if (mg.maint_ratio_infinite || mRatio === null) {
+        mTxt.textContent = "∞ 无负债";
+        mTxt.style.color = "var(--up-green)";
+        mBar.className = "bar-fill maint-fill-green";
+        mBar.style.width = "100%";
+        survBar.classList.remove("danger-flash");
+      } else {
+        mTxt.textContent = `${mRatio.toFixed(1)}%`;
+        const w = Math.max(5, Math.min(100, ((mRatio - 100) / 100) * 100));
+        mBar.style.width = `${w}%`;
+        if (mRatio > 150) {
+          mTxt.style.color = "var(--up-green)";
+          mBar.className = "bar-fill maint-fill-green";
+          survBar.classList.remove("danger-flash");
+        } else if (mRatio >= 130) {
+          mTxt.style.color = "var(--warn-amber)";
+          mBar.className = "bar-fill maint-fill-amber";
+          survBar.classList.remove("danger-flash");
+        } else {
+          mTxt.style.color = "var(--down-red)";
+          mBar.className = "bar-fill maint-fill-red";
+          survBar.classList.add("danger-flash");
+        }
+      }
+
+      // Safe Distance & Liquidation Price
+      if (mg.estimated_liq_price !== null && mg.safe_distance_pct !== null) {
+        $("safeDistText").textContent = `${mg.safe_distance_pct.toFixed(2)}% (@${mg.estimated_liq_price.toFixed(2)})`;
+        $("safeDistText").style.color = mg.safe_distance_pct < 3.0 ? "var(--down-red)" : "var(--text-primary)";
+      } else {
+        $("safeDistText").textContent = "安全 · 无强平线";
+        $("safeDistText").style.color = "var(--text-secondary)";
+      }
+
+      // Kurumi Portrait & Psychology
+      $("portraitStage").dataset.expr = psy.expression;
+      $("exprTag").textContent = `状态 · ${psy.expression_label}`;
+      $("hunterOverlay").hidden = !(st.stop_hunter && st.stop_hunter.enabled);
+      $("kurumiDialogue").textContent = st.dialogue_line;
+      $("makerUnlockHint").textContent = `Maker ${ch.maker_fills_completed} 笔`;
+
+      $("bpmReadout").textContent = `${psy.bpm} BPM`;
+      $("bpmReadout").style.color = psy.bpm >= 135 ? "var(--down-red)" : (psy.bpm >= 105 ? "var(--warn-amber)" : "var(--up-green)");
+      $("sanReadout").textContent = `${psy.san} / 100`;
+      $("sanBar").style.width = `${psy.san}%`;
+      $("sanBar").style.background = psy.san < 25 ? "var(--down-red)" : (psy.san < 50 ? "var(--warn-amber)" : "var(--cyan-ice)");
+
+      const debuffBox = $("debuffContainer");
+      if (psy.debuffs && psy.debuffs.length > 0) {
+        debuffBox.innerHTML = psy.debuffs.map((d) => `<div class="debuff-item"><strong>${d.name}</strong>：${d.desc}</div>`).join("");
+      } else {
+        debuffBox.innerHTML = `<span style="font-size:11px; color:var(--text-muted)">精神稳定 · 无负面心理 Debuff</span>`;
+      }
+
+      // Skills
+      const cd = psy.coffee_cooldown_sec || 0;
+      $("coffeeBtn").disabled = cd > 0;
+      $("coffeeSub").textContent = cd > 0 ? `冷却中 ${cd.toFixed(0)}s` : "+20 SAN · 就绪";
+
+      const sl = st.sl_checkpoint;
+      $("slRestoreBtn").disabled = sl.charges_remaining <= 0 || !sl.has_checkpoint;
+      $("slSub").textContent = `剩余 ${sl.charges_remaining} 次读档`;
+
+      // Regime & Buying power
+      const pt = st.poisson_telemetry;
+      $("regimeBadge").textContent = `${st.symbols.length} 支 · ${st.sim_speed}× · ${pt.regime_label}`;
+      $("buyingPowerText").textContent = `${fmtNum(mg.available_buying_power_cny, 0)} 元`;
+      $("debtReadout").textContent = fmtNum(mg.total_liabilities_micro / 1e6, 2);
+
+      // Audit status
+      const aud = st.reconciliation;
+      $("auditBadge").textContent = aud.passed
+        ? `双录守恒 net_drift = ${aud.cash_net_drift_micro}`
+        : `守恒异常 ${aud.cash_net_drift_micro}`;
+      $("auditBadge").className = "badge " + (aud.passed ? "badge-good" : "badge-danger");
+
+      // Positions & Open orders tables
+      $("ordCnt").textContent = String(st.open_orders.length);
+      $("posTbody").innerHTML = st.positions.map((p) => {
+        const cls = p.unrealized_pnl_cny >= 0 ? "px-up" : "px-down";
+        const actionBtn = p.net_qty !== 0
+          ? `<button type="button" class="pct-btn" style="padding:2px 6px;" onclick="requestClosePosition('${p.symbol}')">平仓</button>`
+          : `<span style="color:var(--text-muted)">–</span>`;
+        return `<tr>
+          <td><strong>${p.symbol}</strong> <span style="color:var(--text-muted)">${p.name}</span></td>
+          <td class="num-r mono">${p.net_qty}</td>
+          <td class="num-r mono">${p.short_debt_qty}</td>
+          <td class="num-r mono">${p.entry_price > 0 ? p.entry_price.toFixed(3) : '–'}</td>
+          <td class="num-r mono">${p.last_price.toFixed(3)}</td>
+          <td class="num-r mono ${cls}">${p.unrealized_pnl_cny >= 0 ? '+' : ''}${p.unrealized_pnl_cny.toFixed(2)}</td>
+          <td class="num-r">${actionBtn}</td>
+        </tr>`;
+      }).join("");
+
+      $("ordTbody").innerHTML = st.open_orders.length === 0
+        ? `<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:14px;">当前无活跃挂单</td></tr>`
+        : st.open_orders.map((o) => `<tr>
+            <td class="mono">#${o.order_id}</td>
+            <td>${o.symbol}</td>
+            <td class="${o.side === 'BUY' ? 'px-up' : 'px-down'}">${o.side === 'BUY' ? '买入' : '卖出'}</td>
+            <td class="num-r mono">${o.price.toFixed(3)}</td>
+            <td class="num-r mono">${o.open_qty}</td>
+            <td class="num-r mono">${o.frozen_cash_cny.toFixed(2)}</td>
+            <td class="num-r"><button type="button" class="pct-btn" style="padding:2px 6px;" onclick="cancelRestingOrder(${o.order_id})">撤单</button></td>
+          </tr>`).join("");
+
+      renderGameNews(st);
+      renderEventCard(st.pending_event_card, mg);
+
+      // Auto-pop Settlement Newspaper once when Victory or Liquidation occurs
+      if ((st.is_liquidated || st.is_victory) && autoReportShownForStatus !== st.game_status) {
+        autoReportShownForStatus = st.game_status;
+        openNewspaperReport();
+      }
+      syncWatchChart();
+    }
+
+    // ==================== WEBSOCKET & RESYNC ====================
+    async function loadBook() {
+      const symbol = activeSymbol;
+      try {
+        const snap = await apiJson(`/api/game/snapshot/${encodeURIComponent(symbol)}`);
+        if (symbol === activeSymbol) renderOrderBook(snap);
+      } catch (_) {}
+    }
+
+    function connectMarketWs() {
+      if (ws) {
+        try { ws.close(); } catch (_) {}
+      }
+      lastFrameSeq = 0;
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      const socket = new WebSocket(`${proto}//${location.host}/ws/market?symbol=${encodeURIComponent(activeSymbol)}&mode=game`);
+      ws = socket;
+
+      socket.onopen = () => {
+        if (ws !== socket) return;
+        $("wsBadge").textContent = "WS 实时流";
+        $("wsBadge").className = "badge badge-good";
+        $("gameResync").disabled = false;
+        postChart({ type: "kurumi-chart-refresh" });
+      };
+      socket.onclose = () => {
+        if (ws !== socket) return;
+        $("wsBadge").textContent = "WS 重连中";
+        $("wsBadge").className = "badge badge-warn";
+        $("gameResync").disabled = true;
+        setTimeout(() => {
+          if (ws === socket && socket.readyState === WebSocket.CLOSED) connectMarketWs();
+        }, 1200);
+      };
+      socket.onmessage = (ev) => {
+        if (ws !== socket) return;
+        const msg = JSON.parse(ev.data);
+        if (msg.symbol !== activeSymbol) return;
+        if (msg.type === "RESYNC_RESPONSE") {
+          if (msg.snapshot) renderOrderBook(msg.snapshot);
+          postChart({ type: "kurumi-chart-refresh" });
+          if (resyncRequested) {
+            resyncRequested = false;
+            showToast(msg.snapshot ? "已从完整盘口快照恢复" : `已校验 ${msg.frames.length} 帧行情`);
+          }
+          return;
+        }
+        if (msg.frame_seq) {
+          if (lastFrameSeq > 0 && msg.frame_seq > lastFrameSeq + 1 && msg.type !== "L2_SNAPSHOT") {
+            socket.send(JSON.stringify({ op: "resync", symbol: activeSymbol, from_seq: lastFrameSeq + 1 }));
+          }
+          lastFrameSeq = Math.max(lastFrameSeq, msg.frame_seq);
+        }
+        if (msg.type === "L2_SNAPSHOT") {
+          renderOrderBook(msg);
+        }
+        if (msg.type === "L2_SNAPSHOT" || msg.type === "TRADE") postChart({ type: "kurumi-chart-frame", frame: msg });
+      };
+    }
+
+    let resyncRequested = false;
+    function resyncGameMarket() {
+      if (ws?.readyState !== WebSocket.OPEN) return;
+      resyncRequested = true;
+      ws.send(JSON.stringify({ op: "resync", symbol: activeSymbol, from_seq: Math.max(1, lastFrameSeq - 15) }));
+    }
+
+    function renderOrderBook(snap, resetScroll = false) {
+      const asksBook = $("asksBook");
+      const bidsBook = $("bidsBook");
+      const keepScroll = !resetScroll && latestBook?.symbol === snap.symbol;
+      const askOffset = keepScroll ? asksBook.scrollHeight - asksBook.clientHeight - asksBook.scrollTop : 0;
+      const bidOffset = keepScroll ? bidsBook.scrollTop : 0;
+      latestBook = snap;
+      renderMarketTape(snap);
+      $("obMidPx").textContent = snap.last_price.toFixed(3);
+      $("cageHint").textContent = `跌停 ${snap.lower_limit.toFixed(2)} / 涨停 ${snap.upper_limit.toFixed(2)}`;
+      const spread = snap.bids.length && snap.asks.length ? snap.asks[0].price - snap.bids[0].price : null;
+      $("obSpread").textContent = `实际点差 ${spread == null ? "–" : spread.toFixed(3)}`;
+      $("obSpread").title = spread == null ? "" : `实际卖一 ${snap.asks[0].price.toFixed(3)} / 买一 ${snap.bids[0].price.toFixed(3)}`;
+
+      const multiplier = Number($("gameBookStep").value);
+      const tick = gameState?.symbols.find(spec => spec.symbol === snap.symbol)?.tick_step;
+      const step = tick ? Math.round(tick * PRICE_SCALE) * multiplier : 0;
+      const depth = Number($("gameBookDepth").value);
+      $("obPriceHeading").textContent = multiplier > 1 ? "合并档价" : "价格";
+      const asks = displayBookLevels(snap.asks, step, true, depth).reverse();
+      const bids = displayBookLevels(snap.bids, step, false, depth);
+      const maxQ = Math.max(100, ...asks.map(level => level?.qty ?? 0), ...bids.map(level => level?.qty ?? 0));
+      asksBook.innerHTML = asks.map((level, index) => orderBookRow(level, `卖${depth - index}`, "px-down", "var(--down-red)", maxQ)).join("");
+      bidsBook.innerHTML = bids.map((level, index) => orderBookRow(level, `买${index + 1}`, "px-up", "var(--up-green)", maxQ)).join("");
+      asksBook.scrollTop = asksBook.scrollHeight - asksBook.clientHeight - askOffset;
+      bidsBook.scrollTop = bidOffset;
+    }
+
+    function orderBookRow(level, label, priceClass, depthColor, maxQty) {
+      if (!level) {
+        return `<div class="ob-row ob-empty"><span>${label}</span>
+          <span class="num-r">–</span><span class="num-r">–</span><span class="num-r">–</span></div>`;
+      }
+      const width = level.qty / maxQty * 100;
+      return `<div class="ob-row" onclick="fillTicketPrice(${level.orderPrice})" title="点击填入该档实际最优价 ${level.orderPrice}">
+        <div class="ob-depth-bg" style="width:${width}%; background:${depthColor};"></div>
+        <span style="color:var(--text-muted)">${label}</span>
+        <span class="num-r mono ${priceClass}">${level.price.toFixed(3)}</span>
+        <span class="num-r mono">${level.qty}</span>
+        <span class="num-r mono" style="color:var(--text-muted)">${level.orders}</span>
+      </div>`;
+    }
+
+    function displayBookLevels(levels, step, sell, depth) {
+      if (!levels.length) return Array(depth).fill(null);
+      if (!step) return Array.from({ length: depth }, (_, index) => (
+        levels[index] ? { ...levels[index], orderPrice: levels[index].price } : null
+      ));
+      const buckets = new Map();
+      for (const level of levels) {
+        const tick = level.price_tick ?? Math.round(level.price * PRICE_SCALE);
+        const bucketTick = (sell ? Math.ceil(tick / step) : Math.floor(tick / step)) * step;
+        let bucket = buckets.get(bucketTick);
+        if (!bucket) {
+          if (buckets.size === depth) break;
+          bucket = { price: bucketTick / PRICE_SCALE, orderPrice: level.price, qty: 0, orders: 0 };
+          buckets.set(bucketTick, bucket);
+        }
+        bucket.qty += level.qty;
+        bucket.orders += level.orders;
+      }
+      const bestTick = buckets.keys().next().value;
+      const increment = sell ? step : -step;
+      return Array.from({ length: depth }, (_, index) => buckets.get(bestTick + index * increment) ?? null);
+    }
+
+    function renderMarketTape(snap) {
+      if ($("gameTape").hidden) return;
+      $("gameTapeRows").innerHTML = (snap.recent_trades ?? []).map(trade => {
+        const buy = trade.taker_side === "BUY";
+        return `<tr><td>${gameClock.format(trade.ts_ns / 1e6)}</td>
+          <td class="${buy ? "px-up" : "px-down"}">${buy ? "买入" : "卖出"}</td>
+          <td class="num-r">${fmtNum(trade.price, 3)}</td><td class="num-r">${fmtNum(trade.qty, 0)}</td></tr>`;
+      }).join("") || '<tr><td colspan="4">暂无成交</td></tr>';
+    }
+
+    function switchMarketList(tape) {
+      $("gameDepth").hidden = tape;
+      $("gameTape").hidden = !tape;
+      $("gameDepthTab").classList.toggle("active", !tape);
+      $("gameTapeTab").classList.toggle("active", tape);
+      $("gameDepthTab").setAttribute("aria-pressed", String(!tape));
+      $("gameTapeTab").setAttribute("aria-pressed", String(tape));
+      if (latestBook) {
+        if (tape) renderMarketTape(latestBook);
+        else renderOrderBook(latestBook, true);
+      }
+    }
+
+    function fillTicketPrice(px) {
+      $("orderPriceInput").value = Number(px).toFixed(priceDigits());
+    }
+
+    async function switchSymbol(sym) {
+      if (sym === activeSymbol) return;
+      const previous = activeSymbol;
+      activeSymbol = sym;
+      latestBook = null;
+      try {
+        const result = await apiJson("/api/game/action", {
+          method: "POST", body: JSON.stringify({ action: "set_symbol", symbol: sym })
+        });
+        if (activeSymbol !== sym) return;
+        renderGameState(result.state);
+        await loadBook();
+        if (latestBook?.symbol === activeSymbol) fillTicketPrice(latestBook.last_price);
+        connectMarketWs();
+      } catch (error) {
+        if (activeSymbol === sym) activeSymbol = previous;
+        showToast(error.message, true);
+      }
+    }
+
+    function switchBlotter(tab) {
+      $("tabPosBtn").classList.toggle("active", tab === "pos");
+      $("tabOrdBtn").classList.toggle("active", tab === "ord");
+      $("posPane").hidden = tab !== "pos";
+      $("ordPane").hidden = tab !== "ord";
+    }
+
+    // ==================== REAL-TIME ECG WAVEFORM ANIMATION ====================
+    function samplePQRST(phase) {
+      // Normalized cardiac cycle [0, 1)
+      if (phase > 0.10 && phase < 0.18) return 0.18 * Math.sin(((phase - 0.10) / 0.08) * Math.PI);
+      if (phase >= 0.22 && phase < 0.25) return -0.22;
+      if (phase >= 0.25 && phase < 0.29) return 1.0 * Math.sin(((phase - 0.25) / 0.04) * Math.PI);
+      if (phase >= 0.29 && phase < 0.33) return -0.34;
+      if (phase >= 0.42 && phase < 0.54) return 0.26 * Math.sin(((phase - 0.42) / 0.12) * Math.PI);
+      return 0;
+    }
+
+    function animateECG() {
+      const canvas = $("ecgCanvas");
+      const ctx = canvas.getContext("2d");
+      const bpm = gameState && gameState.psychology ? gameState.psychology.bpm : 72;
+      const hz = bpm / 60;
+      ecgPhase = (ecgPhase + hz / 55) % 1.0;
+
+      for (let i = 0; i < ecgSamples.length - 1; i++) ecgSamples[i] = ecgSamples[i + 1];
+      ecgSamples[ecgSamples.length - 1] = samplePQRST(ecgPhase);
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      const midY = canvas.height * 0.62;
+      const amp = 22 * (bpm > 130 ? 1.18 : 1.0);
+      ctx.strokeStyle = bpm >= 135 ? "#f43f5e" : (bpm >= 105 ? "#f59e0b" : "#22c55e");
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      for (let x = 0; x < ecgSamples.length; x++) {
+        const y = midY - ecgSamples[x] * amp;
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      requestAnimationFrame(animateECG);
+    }
+
+    // ==================== SETTLEMENT NEWSPAPER 《久留美交易日报》 ====================
+    async function openNewspaperReport() {
+      try {
+        const rep = await apiJson("/api/game/report");
+        $("paperChapter").textContent = rep.chapter_title;
+        $("paperStatus").textContent = `状态：${rep.game_status}`;
+        $("paperRankStamp").textContent = rep.rank_title;
+        $("paperVerdict").textContent = rep.editorial_verdict;
+
+        $("repInitEq").textContent = fmtNum(rep.initial_equity_cny);
+        $("repFinalEq").textContent = fmtNum(rep.final_equity_cny);
+        $("repMakerTaker").textContent = `${rep.maker_fills} / ${rep.taker_fills}`;
+        $("repLiqAmbush").textContent = `${rep.liquidation_count} / ${rep.ambush_count}`;
+
+        const gross = rep.directional_gross_pnl_cny;
+        const slip = rep.five_level_slippage_cny;
+        const fee = rep.commission_and_interest_cny;
+        const net = rep.net_pnl_cny;
+        const scale = Math.max(100, Math.abs(gross), slip, fee, Math.abs(net));
+
+        $("barGross").style.width = `${Math.min(100, (Math.abs(gross) / scale) * 100)}%`;
+        $("barGross").style.background = gross >= 0 ? "#16a34a" : "#dc2626";
+        $("valGross").textContent = `${gross >= 0 ? '+' : ''}${fmtNum(gross)} 元`;
+
+        $("barSlip").style.width = `${Math.min(100, (slip / scale) * 100)}%`;
+        $("valSlip").textContent = `-${fmtNum(slip)} 元`;
+
+        $("barFee").style.width = `${Math.min(100, (fee / scale) * 100)}%`;
+        $("valFee").textContent = `-${fmtNum(fee)} 元`;
+
+        $("valNet").textContent = `${net >= 0 ? '+' : ''}${fmtNum(net)} 元`;
+        $("valNet").style.color = net >= 0 ? "#15803d" : "#b91c1c";
+
+        drawPaperEquityCurve(rep.attribution.equity_curve || []);
+        $("reportModal").hidden = false;
+      } catch (err) {
+        showToast(err.message, true);
+      }
+    }
+
+    function drawPaperEquityCurve(curve) {
+      const c = $("paperEquityCanvas");
+      const ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, c.width, c.height);
+      if (!curve || curve.length < 2) return;
+      const minV = Math.min(...curve);
+      const maxV = Math.max(...curve);
+      const span = Math.max(1, maxV - minV);
+      ctx.strokeStyle = curve[curve.length - 1] >= curve[0] ? "#15803d" : "#b91c1c";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      curve.forEach((v, i) => {
+        const x = 8 + (i / (curve.length - 1)) * (c.width - 16);
+        const y = c.height - 10 - ((v - minV) / span) * (c.height - 20);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+
+    function closeNewspaperReport() {
+      $("reportModal").hidden = true;
+    }
+
+    // ==================== BOOTSTRAP ====================
+    $("chapterSelect").addEventListener("change", (e) => startChapter(Number(e.target.value)));
+    $("openInstitution").addEventListener("click", () => {
+      if ([...$("followSymbol").options].some(option => option.value === activeSymbol)) {
+        $("followSymbol").value = activeSymbol;
+      }
+      $("institutionDialog").showModal();
+    });
+    $("buyNewsIntel").addEventListener("click", () => institutionAction("buy_intel", { intel_kind: "announcement" }));
+    $("buyMakerIntel").addEventListener("click", () => institutionAction("buy_intel", { intel_kind: "maker_prices" }));
+    $("institutionFollow").addEventListener("submit", event => {
+      event.preventDefault();
+      institutionAction("start_follow", { symbol: $("followSymbol").value, budget_cny: $("followBudget").valueAsNumber });
+    });
+    $("closeFollow").addEventListener("click", () => institutionAction("close_follow"));
+    $("openNewsFilter").addEventListener("click", () => {
+      if (!gameState) return;
+      renderNewsFilter();
+      $("newsFilterDialog").showModal();
+    });
+    $("newsFilterSymbols").addEventListener("change", () => {
+      const checked = [...$("newsFilterSymbols").querySelectorAll("input:checked")].map(input => input.value);
+      applyNewsFilter(checked, $("newsIncludeGeneral").checked);
+    });
+    $("newsIncludeGeneral").addEventListener("change", event => applyNewsFilter(newsFilter.symbols, event.target.checked));
+    $("newsShowAll").addEventListener("click", () => {
+      applyNewsFilter(null, true);
+      renderNewsFilter();
+    });
+    $("newsShowActive").addEventListener("click", () => {
+      applyNewsFilter("active", false);
+      renderNewsFilter();
+    });
+    for (const id of ["gameBookStep", "gameBookDepth"]) {
+      $(id).addEventListener("change", () => {
+        if (latestBook?.symbol === activeSymbol) renderOrderBook(latestBook, true);
+      });
+    }
+    const portrait = $("portraitStage");
+    const reducedPortraitMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    portrait.addEventListener("pointermove", event => {
+      if (event.pointerType !== "mouse" || reducedPortraitMotion.matches) return;
+      const bounds = portrait.getBoundingClientRect();
+      portrait.style.setProperty("--portrait-x", `${((event.clientX - bounds.left) / bounds.width - 0.5) * 8}px`);
+      portrait.style.setProperty("--portrait-y", `${((event.clientY - bounds.top) / bounds.height - 0.5) * 6}px`);
+    });
+    portrait.addEventListener("pointerleave", () => {
+      portrait.style.removeProperty("--portrait-x");
+      portrait.style.removeProperty("--portrait-y");
+    });
+    $("gameSpeed").addEventListener("input", () => {
+      speedEditing = true;
+      $("gameTempoStatus").textContent = "";
+    });
+    $("gameTempo").addEventListener("submit", event => {
+      event.preventDefault();
+      if (!speedPending) applyGameTempo("set_speed", { speed: $("gameSpeed").valueAsNumber });
+    });
+    if (location.port === "8765" && ["127.0.0.1", "localhost"].includes(location.hostname)) {
+      const preview = `http://${location.hostname}:8771`;
+      fetch(`${preview}/api/game/features`, { cache: "no-store", signal: AbortSignal.timeout(1800) })
+        .then(response => response.ok ? response.json() : null)
+        .then(features => {
+          if (!features?.event_orders) return;
+          $("newGameLink").href = `${preview}/game?from=terminal`;
+          $("newGameLink").hidden = false;
+        })
+        .catch(() => {});
+    }
+    if (["8771", "8774"].includes(location.port) && new URLSearchParams(location.search).get("from") === "terminal" &&
+        ["127.0.0.1", "localhost"].includes(location.hostname)) {
+      $("gameBackLink").href = `http://${location.hostname}:8765/`;
+    }
+    $("gameWatchFrame").addEventListener("load", syncWatchChart);
+    window.addEventListener("message", event => {
+      if (event.origin !== location.origin || event.source !== $("gameWatchFrame").contentWindow) return;
+      if (event.data?.type === "kurumi-chart-size" && Number.isFinite(event.data.height)) {
+        const height = Math.min(700, Math.max(300, event.data.height + 2));
+        $("gameWatch").style.height = `${height}px`;
+      }
+    });
+
+    (async function init() {
+      try {
+        const state = await apiJson("/api/game/state");
+        activeSymbol = state.margin.active_symbol;
+        renderGameState(state);
+      } catch {
+        await refreshGameState();
+      }
+      await loadBook();
+      if (latestBook) fillTicketPrice(latestBook.last_price);
+      connectMarketWs();
+      setInterval(refreshGameState, 650);
+      requestAnimationFrame(animateECG);
+    })();
+  </script>
+</body>
+</html>

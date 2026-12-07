@@ -44,6 +44,7 @@ from src.market_data.hub import KLINE_SECONDS
 from src.storage.parquet_store import ParquetTickStore
 from src.storage.snapshot_store import ExchangeSnapshotStore
 from src.strategies.live_manager import STRATEGY_TEMPLATES
+from src.game.router import game_runtime, router as kurumi_game_router
 from src.terminal.history_chart import chart_history_store, router as history_chart_router
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -453,6 +454,7 @@ async def _background_market_loop() -> None:
                     replay.advance()
                     state.replay_running = not replay.finished
                     state.next_replay_time = time.monotonic() + eff_rate
+
         except Exception:
             logger.exception("Market simulation step failed")
             if state.replay is not None:
@@ -464,12 +466,15 @@ async def _background_market_loop() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state.market_changed = asyncio.Event()
-    state.sim_task = asyncio.create_task(_background_market_loop())
+    market_task = asyncio.create_task(_background_market_loop())
+    state.sim_task = market_task
+    game_task = asyncio.create_task(game_runtime.run())
     try:
         yield
     finally:
-        if state.sim_task is not None:
-            state.sim_task.cancel()
+        market_task.cancel()
+        game_task.cancel()
+        await asyncio.gather(market_task, game_task, return_exceptions=True)
 
 
 app = FastAPI(
@@ -489,6 +494,7 @@ def history_store() -> HistoryStore:
 
 
 app.include_router(history_chart_router)
+app.include_router(kurumi_game_router)
 app.dependency_overrides[chart_history_store] = history_store
 
 
@@ -1293,11 +1299,17 @@ async def compare_historical_shocks(req: ShockComparisonModel) -> dict:
 
 
 @app.websocket("/ws/market")
-async def ws_market_endpoint(ws: WebSocket, symbol: str = "000001.SZ") -> None:
-    arena = state.arena
-    market_id = state.market_id
-    market_changed = state.market_changed
+async def ws_market_endpoint(ws: WebSocket, symbol: str = "000001.SZ", mode: str = "live") -> None:
+    if mode == "game":
+        arena = game_runtime.director.arena
+        market_id = game_runtime.director.market_epoch
+        market_changed = game_runtime.market_changed
+    else:
+        arena = state.arena
+        market_id = state.market_id
+        market_changed = state.market_changed
     hub = arena.hub
+    snapshot_depth = hub.snapshot_depth if mode == "game" else 10
     await ws.accept()
     if symbol not in arena.specs:
         symbol = next(iter(arena.specs))
@@ -1309,7 +1321,7 @@ async def ws_market_endpoint(ws: WebSocket, symbol: str = "000001.SZ") -> None:
             await ws.send_json({**frame, "market_id": market_id})
             state.latency_tracker.record_ws_frame_sent(frame, time.perf_counter_ns())
 
-        await send(hub.build_l2_snapshot(symbol, depth=10))
+        await send(hub.build_l2_snapshot(symbol, depth=snapshot_depth))
 
         async def reader() -> None:
             while True:
@@ -1319,7 +1331,7 @@ async def ws_market_endpoint(ws: WebSocket, symbol: str = "000001.SZ") -> None:
                     continue
                 if msg.get("op") == "subscribe":
                     sub.symbols = {requested}
-                    await send(hub.build_l2_snapshot(requested, depth=10))
+                    await send(hub.build_l2_snapshot(requested, depth=snapshot_depth))
                 elif msg.get("op") == "resync":
                     from_seq = int(msg.get("from_seq", 1))
                     await send(hub.resync_client(requested, from_seq))

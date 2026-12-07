@@ -222,7 +222,7 @@ class MarketDataHub:
     def unsubscribe(self, sub: SubscriberClient) -> None:
         self._subscribers.discard(sub)
 
-    def ingest_from_exchange(self, emit_snapshots: bool = True) -> int:
+    def ingest_from_exchange(self, emit_snapshots: bool = True, *, retain_book_deltas: bool = True) -> int:
         """Drain unread Cython ring events, update K-lines & replay logs, and fan out."""
         raw_events = self.exchange.drain_events(16_384)
         if not raw_events:
@@ -277,7 +277,7 @@ class MarketDataHub:
                 self._recent_trades[sym].appendleft(frame)
                 self._broadcast(frame)
                 self.on_trade(frame)
-            else:
+            elif retain_book_deltas:
                 delta_rec = {
                     "type": "BOOK_DELTA",
                     "action": "REST" if ev_type == EV_ORDER_REST else "CANCEL",

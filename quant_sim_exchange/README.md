@@ -1,70 +1,136 @@
-# 低延迟模拟证券交易所与分布式策略回测平台（v2.0 完整交付版）
+# SIMEX 模拟证券交易所与策略回测
 
-> **工程定位**：完整还原现代电子证券交易所“事前风控预冻结 $\rightarrow$ 限价订单簿高速撮合 $\rightarrow$ 原子自成交防护与回滚 $\rightarrow$ 定点双录清算 $\rightarrow$ 实时序列行情广播”全闭环，并构建与之 **100% 策略接口同构** 的千万级列式存储、复权双轨、多标的共享资金池轮动与 Ray / Arrow 零拷贝分布式回测寻优平台。  
-> **完整说明书**：项目的架构拓扑、数学契约、交易规则、API/SDK 规范与实测基准详见 [系统描述与技术说明书](docs/00_project_description.md)。  
-> **目录隔离**：全部代码、编译扩展、测试与架构文档独立位于 `quant_sim_exchange/` 下，不干扰工作区根目录其他文件。
+SIMEX 是一个本地运行的证券交易仿真平台，用于验证撮合、清算、市场冲击和量化策略。它包含实时模拟交易、公开历史行情回放、策略回测和独立的久留美交易模拟器。各模式均使用模拟资金。
 
----
+## 功能入口
 
-## 一、当前交易所与回测平台功能全景
+| 模式 | 功能 |
+| --- | --- |
+| [模拟交易](http://127.0.0.1:8765/) | 手动委托、策略挂单、实时盘口与逐笔成交、资产与持仓、清算审计、延迟统计、盘口快照 |
+| 模拟交易 → 历史回放 | 下载并缓存多只沪深标的的公开 K 线，按同一时钟逐步或连续回放，在模拟盘口下单 |
+| 策略回测 → 历史行情对比 | 用同一策略比较不同日期区间或不同扫盘强度，查看净收益率、最大回撤和成交滑点 |
+| 策略回测 → 合成数据寻优 | 生成 L2 数据，运行快慢均线参数网格、组合轮动和复权信号对照，查看收益曲线与参数热力图 |
+| [久留美模拟器](http://127.0.0.1:8765/game) | 独立账户与盘口、四个章节、杠杆与 SAN、突发事件、情报与跟单、可调时间倍率 |
 
-| 核心能力域 | 已实现功能明细 | 终端 / 代码入口 |
-| :--- | :--- | :--- |
-| **1. 高速撮合与微观订单类型** | Cython `nogil` 稠密档位侵入式双向链表 LOB + $O(1)$ 开放寻址哈希撤单；支持 `LIMIT`、`POST_ONLY`、A 股 **五档即时成交剩余撤销（`MARKET_5LVL_IOC`）** 及 `GTC / IOC / FOK`；支持 `CANCEL_OLDEST / NEWEST / BOTH` 自成交防护（STP）与 **FOK 扫盘遇 STP 100% 整单原子回滚** | 模拟委托面板、[_fast_core.pyx](src/matching/_fast_core.pyx) |
-| **2. 事前风控、双录清算与可视化审计** | 64 位精确整数定点价格（$10^{-4}$ 元）与微元现金（$10^{-6}$ 元）、防溢出 `muldiv64_ceil`、买单涨停价/委托价最坏手续费预冻结、纯比例 Maker/Taker 费率；终端内置 **「清算与风控审计看板」** 实时展示资金/持仓零误差状态灯、STP 拦截数、FOK 回滚数及预冻结托管明细 | 顶部「清算与风控看板」、[reconcile_audit.py](src/ledger/reconcile_audit.py) |
-| **3. 序列行情网关与端到端纳秒遥测** | 实时十档 L2 快照、逐笔成交、从 1 秒到日线的七档 K 线聚合、WebSocket `frame_seq` 增量补帧与全量快照回退。内置 `time.perf_counter_ns()` 三阶段延迟探针（撮合内核 / 网关至行情中枢 / WebSocket 推送端到端 `P50 / P95 / P99`）与一键 40 笔在线压测 | 顶部延迟 HUD、[latency_tracker.py](src/analytics/latency_tracker.py) |
-| **4. 非齐次泊松订单流与多倍速仿真** | 引入非齐次泊松过程（`NHPPFlowScheduler`）动态切换「开盘簇拥流、连续均衡流、流动性瞬间枯竭、尾盘高频簇」四类盘口生态，支持终端一键切换 **`1x / 5x / 10x`** 倍速与均匀/泊松节拍 | 仿真控制面板、[simulation_agents.py](src/bots/simulation_agents.py) |
-| **5. 盘口与账户状态无损快照（Save / Load）** | 基于 SQLite `WAL` + `zlib` 序列化完整订单簿各档位 FIFO 排队序列、各账户可用/预冻结资产、K 线序列与做市商挂单上下文，支持一键保存与秒级无损恢复极端行情现场（恢复后守恒误差严格为 `0`） | 仿真控制「快照持久化」、[snapshot_store.py](src/storage/snapshot_store.py) |
-| **6. 复权因子双轨机制与防未来沙箱** | 策略信号计算采用严格无前视偏差的 **后复权连续价（`adj_factor_ppm`）** 杜绝分红送转除权跳空引发均线伪死叉；撮合挂单、涨停预冻结、滑点与分红派息入账严格采用 **真实不复权成交价**；支持口径 A（`0.7` 日常 / `1.0` 纯悲观准入）排队模型与价格穿越 100% 成交兜底 | [corporate_actions.py](src/backtest/corporate_actions.py)、[engine.py](src/backtest/engine.py) |
-| **7. 共享资金池多标的动态轮动回测** | 单一共享现金池支持跨多只标的（如平安银行、宁德时代、贵州茅台、沪深300ETF）截面动量打分与「先卖释放现金 $\rightarrow$ 再按最坏预冻结整手买入」两阶段动态调仓再平衡，支持同屏叠加后复权双轨 vs 纯不复权信号对照及动态仓位权重图 | 策略回测「组合轮动与复权双轨」、[portfolio_engine.py](src/backtest/portfolio_engine.py) |
-| **8. 通用 L2 寻优、二维参数热力图与 Ray 扩展** | 支持选择任意缓存 Arrow 零拷贝 L2 数据集或在线生成新标的切片，自定义快慢均线搜索起止与步长，支持 **Arrow 零拷贝进程池** 与 **Ray 分布式 Actor** 双后端，自动渲染 **二维参数高原热力图（Parameter Heatmap）** 诊断过拟合风险 | 策略回测「合成数据寻优与热力图」、[grid_scheduler.py](src/distributed/grid_scheduler.py) |
-| **9. 独立 Python 策略接入 SDK** | 提供同步 `SimExchangeClient` 与异步 `AsyncSimExchangeClient`（REST 委托/撤单/快照 + WebSocket 自动断线补帧行情流 + 同构策略外部轮询运行器），可在本地脚本或 Jupyter Notebook 直接接入模拟交易所 | [src/sdk/client.py](src/sdk/client.py)、[sdk_live_strategy_demo.py](examples/sdk_live_strategy_demo.py) |
+## 安装与启动
 
----
-
-## 二、在线延迟与离线吞吐双指标实测摘要
-
-| 指标类别 | 测试链路 / 场景 | 实测指标表现 |
-| :--- | :--- | :--- |
-| **离线批流极限吞吐** | Cython `nogil` 环形批流全闭环（风控 + 涨停预冻 + LOB 撮合 + 双录清算） | **`6,450,643 笔/秒`（645.1 万笔/秒）**；Python 逐笔绑定 **`180.3 万笔/秒`** |
-| **在线撮合内核延迟** | `ex.submit_order` 单笔事前风控 + 撮合 + 双录清算（`perf_counter_ns`） | **P50 = `5.2 µs`** \| P95 = `6.4 µs` \| **P99 = `11.6 µs`** |
-| **在线网关至 WebSocket 推送** | HTTP 委托进入网关 $\rightarrow$ 风控撮合 $\rightarrow$ 行情切片 $\rightarrow$ `ws.send_json` 帧发出 | **P50 = `618.6 µs`（0.62 ms）** \| P95 = `771.7 µs` \| **P99 = `1,002.6 µs`（1.00 ms）** |
-| **跨进程客户端完整回路** | 独立进程 `httpx` 发单 $\rightarrow$ Windows Loopback TCP $\rightarrow$ 撮合 $\rightarrow$ WS 客户端收帧解码 | **P50 = `10.92 ms`** \| P95 = `12.59 ms` \| **P99 = `13.68 ms`** |
-| **分布式 6 亿 Tick 多核扩展** | 240 组超参数 × 250 万 L2 Tick（6 亿 Tick），`1 / 2 / 4 / 8` 核加速曲线 | **Arrow-mmap 8 核**：`1.041s`（**`6.16x` 加速，5.76 亿 Tick/秒**）<br/>**Ray Actor 8 核**：`1.169s`（**`5.42x` 加速，5.13 亿 Tick/秒**） |
-| **双录账本全局守恒** | 100 万笔混合冲击、快照存取恢复、除权分红与共享资金池轮动 | 现金净漂移 **`0` 微元**，证券总持仓净漂移 **`0` 股** |
-
----
-
-## 三、快速启动与 SDK 调用示例
-
-### 1. 编译、测试与启动 Web 终端
+以下命令从仓库根目录开始。已验证环境为 Windows、Python 3.13 和 MSVC。Windows 需要 Visual Studio Build Tools 的 C++ 工作负载。Linux 或 Colab 的编译说明见 [Windows 与 Colab 构建指南](docs/03_windows_msvc_and_colab_guide.md)。
 
 ```powershell
-cd "d:\antigravity project\quant_sim_exchange"
-python -m pip install setuptools -r requirements.txt
-python setup_cython.py build_ext --inplace
-python -m pytest tests -v
-python run_terminal.py
+git clone https://github.com/shijiezou/python_group_project.git
+cd python_group_project/quant_sim_exchange
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install setuptools -r requirements.txt
+.\.venv\Scripts\python.exe setup_cython.py build_ext --inplace
+.\.venv\Scripts\python.exe -m pytest tests -q
+.\.venv\Scripts\python.exe run_terminal.py
 ```
 
-浏览器访问 `http://127.0.0.1:8765` 即可使用完整模拟交易与策略回测终端。
+打开 [交易终端](http://127.0.0.1:8765/)，或从顶部进入「久留美模拟器」。服务默认绑定本机回环地址。若端口已占用，可用 `python run_terminal.py --port 8766` 启动另一实例，并访问对应端口。接口定义可在运行时查看 [FastAPI 文档](http://127.0.0.1:8765/docs)。
 
-### 2. 使用独立 Python SDK 接入外部策略
+首次运行即可使用合成行情和游戏。历史回放与基于公开行情的回测，需要先下载所选标的和周期的数据。
 
-```python
-from src.sdk import SimExchangeClient
-from src.strategies.builtin_strategies import PassiveSpreadMakerStrategy
+## 模拟交易与盯盘
 
-with SimExchangeClient("http://127.0.0.1:8765") as client:
-    strategy = PassiveSpreadMakerStrategy(symbol="000001.SZ", quote_qty=100, requote_interval_ticks=3)
-    summary = client.run_strategy_polling(strategy, symbol="000001.SZ", steps=20, interval_sec=0.05)
-    print(summary)
-    print(client.get_audit_dashboard()["risk_counters"])
-```
+- 支持 `LIMIT`、`POST_ONLY` 和五档即时成交后撤销余量（`MARKET_5LVL_IOC`），以及 `GTC / IOC / FOK`。撮合按价格和时间优先，支持自成交保护和 FOK 回滚。
+- 委托面板可拖动仓位比例并吸附到 0%、25%、50%、75%、100%，可查看或撤销当前委托。底部面板固定高度，通过内部滚动查看完整列表。
+- K 线支持 1 秒、1 分、5 分、15 分、30 分、1 小时和 1 日。滚轮缩放、拖动回看，十字线显示时间和价格，悬停蜡烛查看高低价和涨跌幅。
+- 主终端的 15 分、30 分、1 小时和日线可接入本地历史缓存。1 秒、1 分和 5 分在盯盘页使用当前仿真进程积累的成交。游戏使用独立的模拟历史和实时成交。
+- 在「盘口冲击与快照设置」调整做市报价档数、每档数量和扫盘强度。可切换仿真节拍、注入买卖五档冲击或保存盘面快照。
 
-### 3. 复现端到端延迟与 Ray 1/2/4/8 核加速基准
+## 行情来源与市场冲击
+
+「模拟交易 → 历史回放」支持下载新浪财经公开的沪深 A 股不复权 OHLCV。选择股票、日期以及 5 分、15 分、30 分、60 分或日线。每次请求可获得的范围受数据源限制，页面会显示缓存实际覆盖的首末日期。已下载数据可在本机重复使用。
+
+| 数据模式 | 价格、流动性与冲击 |
+| --- | --- |
+| 实时合成盘 | 做市商根据最近成交和库存调整报价，动量与均值回归代理观察价格和盘口。吃单消耗深度并改变库存，随后影响代理的报价与交易。 |
+| 历史 K 线回放 | 已完成 K 线给出历史参考价，模拟做市商提供可交易的盘口。策略委托能影响模拟成交、库存和滑点，原始历史 K 线路径保持为外生数据。 |
+| 事件驱动 L2 回测 | 根据盘口深度、排队模型、成交参与率和平方根冲击估计执行，支持手续费与网关延迟建模。终端参数网格使用单独的 Numba 执行核。 |
+| 久留美游戏 | 标的参考价受共同因子、个股噪声、均值回归和消息情绪影响。多个做市席位在不同价位提交可成交的独立限价单，流动性收缩会减少深度。 |
+
+公开 K 线只包含区间 OHLCV。逐笔成交顺序、历史挂单队列和委托造成的真实反事实价格需要更细粒度的数据。回放模型和可调参数见 [公开行情回放与策略实测](docs/05_historical_replay.md)。
+
+## 策略回测与 Python 策略
+
+1. 在「模拟交易 → 历史回放」下载同周期、多标的的历史行情。
+2. 在「策略回测 → 历史行情对比」刷新缓存列表并选择股票与策略。
+3. 选择 **不同日期区间** 比较 2 至 4 个时间窗口，或选择 **不同扫盘强度** 在同一窗口比较 2 至 4 组冲击。冲击对照也可设定报价档数、每档挂单量和冲击间隔。
+4. 对照表显示各组实际覆盖日期、净收益率、最大回撤和成交滑点。滑点以发单时最近已发布的历史收盘价为基准，正值表示执行成本。各组分别从相同初始资金和随机种子开始。
+
+自定义策略在本地 Python 模块中实现 [`IsomorphicStrategy`](src/strategies/builtin_strategies.py) 接口。用 `on_tick(ctx, tick)` 处理当前标的已发布的行情，通过 `on_fill` 接收模拟成交。以下用内置策略演示注册，实际使用时改成自己的 `module:Class`。
 
 ```powershell
-python scripts/benchmark_latency_and_ray_scaling.py
-python scripts/run_final_acceptance_benchmark.py
+$env:SIMEX_REPLAY_STRATEGY = 'src.strategies.builtin_strategies:DualMATrendStrategy'
+$env:SIMEX_REPLAY_STRATEGY_PARAMS = '{"symbol":"000001.SZ","fast_window":6,"slow_window":20,"order_qty":200,"threshold_ticks":100}'
+.\.venv\Scripts\python.exe run_terminal.py
 ```
+
+重启后，可在历史回放挂载该策略，也可在历史区间或冲击对比中选择「本地 Python」。独立运行策略可使用 [同步与异步 SDK](src/sdk/client.py)，参考 [外部策略示例](examples/sdk_live_strategy_demo.py)。
+
+## 久留美交易模拟器
+
+- **市场与账户。** 游戏包含 4 个真实代码的模拟标的和 4 个虚构标的，使用独立撮合、行情与游戏账户。仿真时间支持 0.25×–20×，K 线与主终端共用显示组件。
+- **深度盘口。** 多个席位可以在同一价格挂单。档距支持合并显示，每侧可选 10、20 或 40 档，超出视窗的档位滚动查看。空档保留位置，委托面板的位置保持稳定。点有单的档位可填入该档实际最优价。
+- **消息与事件。** 快讯可多选股票筛选。利好和利空经过延迟逐步影响报价和订单流，传闻可能证实或被辟谣。第 4 章的突发选项会展示盈亏条件，选择后可以开仓、做市、撤单或减仓。事件开仓最多使用 5% 可用自有现金，上限 15,000 元，按实际成交净额结算，未使用资金退回。中间的「事件执行」显示进度和净盈亏。
+- **情报与跟单。** 可用游戏现金购买提前消息、机构目标价和防守价。机构跟单使用独立预算，成交手续费计入盈亏，正收益的 20% 付给机构。
+- **杠杆与 SAN。** 回撤、追保、成交滑点和剧情会扣理智值。SAN 低于 50 时，手动限价委托可能偏离输入价。低于 25 时，平仓会触发犹豫确认。冰美式可恢复 SAN，章节内的「后悔药」可恢复至最近的命运存档。可在「久留美日报」查看结果。
+
+福贺久留美立绘来自 [动画官网](https://fxkurumi-info.com/#character)，页面在立绘下方标注来源。
+
+## 架构与接口
+
+```mermaid
+flowchart LR
+    UI["Web 交易终端 / Python SDK"] --> API["FastAPI"]
+    API --> Sim["实时合成盘"]
+    API --> Replay["历史回放"]
+    API --> Game["久留美模拟器"]
+    Sim --> Core["Cython 限价撮合与定点清算"]
+    Replay --> Core
+    Game --> Core
+    Core --> Hub["L2、逐笔和 K 线"]
+    Hub -->|WebSocket| UI
+    Cache["SQLite 历史行情"] --> Replay
+    Cache --> Backtest["历史区间与冲击对照"]
+    L2["Arrow / Parquet L2"] --> Grid["参数网格与组合回测"]
+    API --> Backtest
+    API --> Grid
+```
+
+撮合采用整数价格和微元现金，支持资产预冻结与独立账本对账。实时行情附带 `frame_seq`，客户端可请求补帧，必要时回退至完整快照。合成盘、历史回放和游戏分别维护各自的账户和订单簿。
+
+| 功能 | 接口 |
+| --- | --- |
+| 委托、撤单、账户 | `POST /api/order`、`POST /api/cancel`、`GET /api/account/{account_id}` |
+| 盘口、K 线与行情流 | `GET /api/snapshot/{symbol}`、`GET /api/klines/{symbol}`、`WS /ws/market?symbol=000001.SZ` |
+| 历史下载与回放 | `POST /api/history/download`、`POST /api/replay/start`、`POST /api/replay/step` |
+| 历史回测与冲击对照 | `POST /api/backtest/history/compare`、`POST /api/backtest/history/shock-compare` |
+| 游戏 | `GET /api/game/state`、`POST /api/game/action`、`WS /ws/market?mode=game&symbol=SIM01` |
+
+## 本地数据与快照
+
+| 路径 | 用途 |
+| --- | --- |
+| `data/replay/sina.sqlite3` | 公开 K 线缓存 |
+| `data/snapshots/arena_snapshots.sqlite3` | 主终端已保存的盘口、账户和行情快照 |
+| `data/snapshots/kurumi_fate_snapshots.sqlite3` | 游戏命运存档的底层盘口与账本快照。当前游戏会话由运行中的进程维护。 |
+| `data/checkpoints/` | 参数网格回测检查点 |
+| `data/cache/`、`data/terminal_parquet/`、`data/l2_generated_pq/` | 列式行情与合成 L2 缓存 |
+
+Git 忽略 `data/` 和编译产物。其他人克隆后可自行下载行情、生成 L2 数据，或使用自己的本地缓存。
+
+## 验证与进一步阅读
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest tests -q
+.\.venv\Scripts\python.exe scripts/benchmark_latency_and_ray_scaling.py
+.\.venv\Scripts\python.exe scripts/run_final_acceptance_benchmark.py
+```
+
+测试覆盖撮合、双录守恒、盘口快照恢复、历史回放与回测、游戏事件盈亏和深度挂单。历史验收记录包含撮合内核、API 到 WebSocket 延迟、Arrow 多进程及 Ray 扩展的实测结果。各指标的口径和运行环境见 [验收报告](docs/04_final_acceptance_report.md)。
+
+- [系统总览与技术说明](docs/00_project_description.md)
+- [系统架构、交易规则与接口契约](docs/01_system_architecture_and_contracts.md)
+- [性能瓶颈与模型边界](docs/02_bottlenecks_and_unresolved_issues.md)
+- [历史回放、市场反身性、冲击与自定义策略](docs/05_historical_replay.md)

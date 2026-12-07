@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIMEX · 模拟交易所</title>
+  <script>if (new URLSearchParams(location.search).get("view") === "kurumi-chart") document.documentElement.dataset.gameChart = "";</script>
   <style>
     :root {
       color-scheme: dark;
@@ -317,6 +318,14 @@
     .blotter-pane > .table-wrap { flex: 1 1 0; min-height: 0; }
     .blotter-settings { display: block; overflow: auto; }
     .blotter-settings .snap-list { max-height: none; overflow: visible; }
+    [data-game-chart] body { background: var(--panel); }
+    [data-game-chart] .workspace { width: 100%; padding: 0; }
+    [data-game-chart] .topbar, [data-game-chart] .workspace > :not(#viewLive),
+    [data-game-chart] #viewLive > :not(.workbench-grid),
+    [data-game-chart] .workbench-grid > :not(.market-stack),
+    [data-game-chart] #liveWatchBanner { display: none !important; }
+    [data-game-chart] .workbench-grid { display: block; }
+    [data-game-chart] #watchChartPanel { border: 0; height: auto !important; }
     .count-pill {
       display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px;
       padding: 0 5px; border-radius: 999px; background: rgba(166, 170, 242, .16); color: var(--accent); font-size: 11px; margin-left: 4px;
@@ -620,6 +629,7 @@
       <nav class="nav-group" aria-label="工作区">
         <button type="button" id="navLiveBtn" class="nav-btn active" aria-current="page" onclick="switchView('live')">模拟交易</button>
         <button type="button" id="navBtBtn" class="nav-btn" onclick="switchView('backtest')">策略回测</button>
+        <a id="kurumiNav" href="/game" class="nav-btn" style="text-decoration:none; display:inline-flex; align-items:center;">久留美模拟器</a>
       </nav>
       <div class="top-tools">
         <span class="tag" title="WebSocket 行情连接"><span id="wsDot" class="dot dot-amber"></span><span id="wsLabel">连接中</span></span>
@@ -718,7 +728,7 @@
       <div class="workbench-grid">
         <!-- Column 1: Real-Time Market-Watch K-Line Chart -->
         <div class="market-stack">
-          <section class="panel" style="display:flex; flex-direction:column; height:100%;">
+          <section class="panel" id="watchChartPanel" style="display:flex; flex-direction:column; height:100%;">
             <header class="panel-header">
               <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
                 <span id="historicalChartPeriod" class="panel-sub" hidden></span>
@@ -1519,6 +1529,10 @@
   <script>
     // Application State
     let currentSymbol = "000001.SZ";
+    const gameChartMode = document.documentElement.hasAttribute("data-game-chart");
+    let gameChartPosition = null;
+    let gameChartLiquidation = null;
+    let gameChartNews = [];
     let currentInterval = "1s";
     let replayChartInterval = null;
     let orderSide = "BUY";
@@ -1538,6 +1552,7 @@
     const chartIndicators = { ma: true, ema: true, sr: true, marks: true };
 
     const COMMAND_ITEMS = [
+      { label: "进入《久留美模拟器》高杠杆微结构生存剧场", hint: "游戏模式", run: () => { window.location.href = '/game'; } },
       { label: "切换标的 · 000001.SZ 平安银行", hint: "股票", run: () => { switchView('live'); selectSymbol('000001.SZ'); } },
       { label: "切换标的 · 300750.SZ 宁德时代", hint: "股票", run: () => { switchView('live'); selectSymbol('300750.SZ'); } },
       { label: "切换标的 · 600519.SH 贵州茅台", hint: "股票", run: () => { switchView('live'); selectSymbol('600519.SH'); } },
@@ -2159,7 +2174,8 @@
       const snapshotBefore = latestSnapshot;
       const isCurrent = () => version === klineRequest && market === marketId && symbol === currentSymbol && interval === activeKlineInterval();
       try {
-        const data = await request(`/api/klines/${symbol}?interval=${interval}&limit=${KLINE_HISTORY_LIMIT}`);
+        const endpoint = gameChartMode ? "/api/game/klines" : "/api/klines";
+        const data = await request(`${endpoint}/${encodeURIComponent(symbol)}?interval=${interval}&limit=${KLINE_HISTORY_LIMIT}`);
         if (!isCurrent()) return;
         const base = replay ? replayBaseInterval() : "1m";
         let bars = data.bars;
@@ -2187,7 +2203,8 @@
       klineLoading = false;
       if (klineBars.length === klineHistoryCount || latestSnapshot !== snapshotBefore) syncSnapshotKline();
       drawKlines();
-      if (!replay && KLINE_CACHED_PERIODS.has(interval)) {
+      const canReadHistory = !gameChartMode || (getCurSpec() && !getCurSpec().fictional);
+      if (canReadHistory && !replay && KLINE_CACHED_PERIODS.has(interval)) {
         await refreshKlineHistory(symbol, interval, isCurrent);
       }
     }
@@ -2226,9 +2243,10 @@
       klineHistoryCount = history.length;
       klineBars = history.concat(sessionBars);
       if (klineHistorySource) {
+        const modeLabel = gameChartMode ? "游戏模拟" : "实时模拟";
         setKlineHistoryStatus(klineHistoryCount
-          ? `${klineHistorySource}历史 ${number.format(klineHistoryCount)} 根 · 实时模拟 · 横向拖动查看更早行情`
-          : "该标的暂无可接入的本地历史行情 · 实时模拟");
+          ? `${klineHistorySource}历史 ${number.format(klineHistoryCount)} 根 · ${modeLabel} · 横向拖动查看更早行情`
+          : `该标的暂无可接入的本地历史行情 · ${modeLabel}`);
       }
       if (rightmostTime !== undefined) {
         const nextEnd = klineBars.findIndex(bar => bar.time > rightmostTime);
@@ -2312,7 +2330,7 @@
       el("insTime").textContent = bar ? klineTimestamp.format((bar.end_time ?? bar.time) * 1000) : "";
       const source = el("klineSource");
       source.hidden = !bar;
-      source.textContent = isHistorical ? "真实历史" : replay ? "历史回放"
+      source.textContent = isHistorical ? "真实历史" : gameChartMode ? "游戏模拟" : replay ? "历史回放"
         : klineFallback ? "实时模拟 · 1 分线聚合" : "实时模拟";
     }
 
@@ -2366,6 +2384,13 @@
 
       klineLayout = null;
       el("klineStage").toggleAttribute("data-ready", Boolean(klineBars.length));
+      if (gameChartMode) {
+        const coverage = el("historicalChartPeriod");
+        const label = `已载入 ${number.format(klineBars.length)} 根 · 拖动回看`;
+        coverage.hidden = !klineBars.length;
+        coverage.title = "快讯标记：讯为公开时间，传为开始传导的时间";
+        if (coverage.textContent !== label) coverage.textContent = label;
+      }
       el("resetKlineZoom").disabled = !klineBars.length || (klineEnd === null && klineWindow === DEFAULT_KLINE_WINDOW);
       if (!klineBars.length) {
         ctx.fillStyle = "#a2a2ab";
@@ -2539,6 +2564,20 @@
 
       // Live Position / Strategy Cost Line + Floating PnL Badge ([浮盈 +X.XX | N股]) & B/S Markers
       if (chartIndicators.marks && showSession) {
+        if (Number.isFinite(gameChartLiquidation) && gameChartLiquidation >= minP && gameChartLiquidation <= maxP) {
+          const lineY = yOf(gameChartLiquidation);
+          ctx.save();
+          ctx.setLineDash([5, 3]);
+          ctx.strokeStyle = "#f58288";
+          ctx.fillStyle = "#f58288";
+          ctx.textAlign = "left";
+          ctx.beginPath();
+          ctx.moveTo(sessionLeft, lineY);
+          ctx.lineTo(W - padR, lineY);
+          ctx.stroke();
+          ctx.fillText(`强平 ${gameChartLiquidation.toFixed(dec)}`, sessionLeft + 6, Math.max(padT + 10, lineY - 4));
+          ctx.restore();
+        }
         if (activePosInfo && activePosInfo.costPrice >= minP && activePosInfo.costPrice <= maxP) {
           const cy = Math.round(yOf(activePosInfo.costPrice)) + 0.5;
           const isGain = activePosInfo.pnlCny >= 0;
@@ -2607,10 +2646,24 @@
       }
 
       // X-axis Time Labels
+      const interval = activeKlineInterval();
+      if (gameChartNews.length) {
+        const hit = new Set();
+        for (const mark of gameChartNews) {
+          const bucket = klineMarkTime(mark.time, interval);
+          const index = bars.findIndex((bar, i) => i >= Math.max(0, seam) && bar.time === bucket);
+          if (index < 0 || hit.has(index)) continue;
+          hit.add(index);
+          const x = xOf(index);
+          const y = Math.min(H - padB - 3, volTop + 8);
+          ctx.fillStyle = mark.direction > 0 ? "#f58288" : "#69c9a0";
+          ctx.textAlign = "center";
+          ctx.fillText(mark.phase, x, y);
+        }
+      }
       ctx.fillStyle = "#a2a2ab";
       ctx.textAlign = "center";
       const differentDates = dayFormat.format(bars[0].time * 1000) !== dayFormat.format(bars.at(-1).time * 1000);
-      const interval = activeKlineInterval();
       const formatTime = interval === "1d" ? dayFormat : differentDates ? chinaDayMinute : interval === "1s" ? chinaSecond : chinaMinute;
       const labelCount = Math.min(bars.length, Math.max(2, Math.floor(bars.length * stepX / (differentDates ? 110 : 85))));
       for (let i = 0; i < labelCount; i++) {
@@ -2725,6 +2778,7 @@
     }
 
     function getActiveChartPositionOverlay() {
+      if (gameChartMode) return gameChartPosition;
       // Prioritize active strategy position on currentSymbol if non-zero, otherwise Account #1 position if cost differs or fills occurred
       const stratOnSym = (liveStratData?.strategies || []).find(s => s.symbol === currentSymbol && s.net_position_qty !== 0 && s.avg_cost_price);
       if (stratOnSym) {
@@ -4753,7 +4807,21 @@
       el("liveBotForm").scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
+    async function discoverLocalGamePreview() {
+      if (location.port !== "8765" || !["127.0.0.1", "localhost"].includes(location.hostname)) return;
+      const hasEventOrders = async path => {
+        const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(1800) });
+        return response.ok && (await response.json()).event_orders;
+      };
+      if (await hasEventOrders("/api/game/features").catch(() => false)) return;
+      const preview = `http://${location.hostname}:8771`;
+      try {
+        if (await hasEventOrders(`${preview}/api/game/features`)) el("kurumiNav").href = `${preview}/game?from=terminal`;
+      } catch { /* The original game remains available when there is no local preview. */ }
+    }
+
     async function bootstrap() {
+      discoverLocalGamePreview();
       const loaded = await loadSymbols();
       if (loaded) await selectSymbol(currentSymbol);
       await Promise.all([refreshAccount(), refreshLiveStrategies(), runAudit(true), syncFlowTelemetry(), refreshLatencyHud(), refreshSnapshotsList()]);
@@ -4777,7 +4845,53 @@
       else renderBacktestCharts();
     });
 
-    bootstrap();
+    function bindGameWatchChart() {
+      window.addEventListener("message", event => {
+        if (event.origin !== location.origin || event.source !== window.parent) return;
+        const data = event.data;
+        if (data?.type === "kurumi-chart-state") {
+          const { symbol, epoch, spec, position, liquidation, marks, news } = data;
+          const changed = marketId !== epoch || currentSymbol !== symbol || !symbolsMeta.length;
+          currentSymbol = symbol;
+          marketId = epoch;
+          symbolsMeta = spec ? [spec] : [];
+          gameChartPosition = position?.entry_price && position.net_qty ? {
+            prefix: "持仓浮盈", qty: Math.abs(position.net_qty),
+            costPrice: position.entry_price, pnlCny: position.unrealized_pnl_cny
+          } : null;
+          gameChartLiquidation = liquidation;
+          liveKlineMarks = marks ?? [];
+          gameChartNews = news ?? [];
+          if (changed) {
+            latestSnapshot = null;
+            resetKlines();
+            refreshKlines();
+          } else {
+            drawKlines();
+          }
+        } else if (data?.type === "kurumi-chart-frame") {
+          const frame = data.frame;
+          if (frame.symbol !== currentSymbol || frame.market_id !== marketId) return;
+          if (frame.type === "L2_SNAPSHOT") {
+            latestSnapshot = frame;
+            if (!klineLoading) syncSnapshotKline();
+          } else if (frame.type === "TRADE" && !klineLoading) {
+            const bar = frame[`bar_${currentInterval}`];
+            if (bar) upsertKlineBar(bar);
+          }
+        } else if (data?.type === "kurumi-chart-refresh" && symbolsMeta.length) {
+          refreshKlines();
+        }
+      });
+      const panel = el("watchChartPanel");
+      new ResizeObserver(() => {
+        window.parent.postMessage({ type: "kurumi-chart-size", height: Math.ceil(panel.getBoundingClientRect().height) }, location.origin);
+        drawKlines();
+      }).observe(panel);
+    }
+
+    if (gameChartMode) bindGameWatchChart();
+    else bootstrap();
   </script>
 </body>
 </html>

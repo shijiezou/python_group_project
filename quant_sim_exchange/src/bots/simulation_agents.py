@@ -89,10 +89,49 @@ class NHPPFlowScheduler:
         self.regime_idx: int = 1  # Start in CONTINUOUS_NORMAL
         self._steps_remaining_in_regime: int = 24
         self.last_interarrival_ms: float = 285.0
+        self._forced_regime: PoissonRegimeSpec | None = None
+        self._forced_steps_remaining: int = 0
 
     @property
     def current_regime(self) -> PoissonRegimeSpec:
+        if self._forced_regime is not None and self._forced_steps_remaining > 0:
+            return self._forced_regime
         return POISSON_REGIMES[self.regime_idx]
+
+    def force_regime(
+        self,
+        regime_code: str,
+        duration_steps: int = 40,
+        *,
+        depth_scale_override: float | None = None,
+        spread_pad_override: int | None = None,
+        burst_prob_override: float | None = None,
+    ) -> PoissonRegimeSpec:
+        """Force NHPP scheduler into a specific regime (e.g., LIQUIDITY_DROUGHT at 20% depth)."""
+        matched: PoissonRegimeSpec | None = None
+        for idx, reg in enumerate(POISSON_REGIMES):
+            if reg.code == regime_code:
+                matched = reg
+                self.regime_idx = idx
+                break
+        if matched is None:
+            raise ValueError(f"Unknown Poisson regime code: {regime_code!r}")
+        eff = PoissonRegimeSpec(
+            code=matched.code,
+            label=matched.label,
+            lambda_hz=matched.lambda_hz,
+            spread_pad_ticks=matched.spread_pad_ticks if spread_pad_override is None else spread_pad_override,
+            depth_scale=matched.depth_scale if depth_scale_override is None else depth_scale_override,
+            burst_prob=matched.burst_prob if burst_prob_override is None else burst_prob_override,
+        )
+        self._forced_regime = eff
+        self._forced_steps_remaining = max(1, int(duration_steps))
+        self._steps_remaining_in_regime = max(1, int(duration_steps))
+        return eff
+
+    def clear_forced_regime(self) -> None:
+        self._forced_regime = None
+        self._forced_steps_remaining = 0
 
     def advance_and_sample_delay(self, speed_multiplier: float = 1.0, poisson_enabled: bool = True) -> float:
         speed = max(0.25, min(50.0, float(speed_multiplier)))
@@ -102,11 +141,16 @@ class NHPPFlowScheduler:
             self.last_interarrival_ms = round(delay * 1000.0, 2)
             return delay
 
-        self._steps_remaining_in_regime -= 1
-        if self._steps_remaining_in_regime <= 0:
-            self.regime_idx = (self.regime_idx + 1) % len(POISSON_REGIMES)
-            base_dur = (18, 32, 14, 20)[self.regime_idx]
-            self._steps_remaining_in_regime = base_dur + self._rng.randint(-4, 6)
+        if self._forced_regime is not None and self._forced_steps_remaining > 0:
+            self._forced_steps_remaining -= 1
+            if self._forced_steps_remaining <= 0:
+                self._forced_regime = None
+        else:
+            self._steps_remaining_in_regime -= 1
+            if self._steps_remaining_in_regime <= 0:
+                self.regime_idx = (self.regime_idx + 1) % len(POISSON_REGIMES)
+                base_dur = (18, 32, 14, 20)[self.regime_idx]
+                self._steps_remaining_in_regime = base_dur + self._rng.randint(-4, 6)
 
         reg = self.current_regime
         eff_lambda = max(0.2, reg.lambda_hz * speed)
@@ -139,7 +183,25 @@ DEFAULT_SYMBOLS: tuple[SymbolSpec, ...] = (
 )
 
 
-class InventorySkewMarketMakerBot:
+class SimulationAgent:
+    """Common base class for market-microstructure simulation agents."""
+
+    def __init__(self, account_id: int, sym_id: int | None = None, spec: SymbolSpec | None = None) -> None:
+        self.account_id = account_id
+        self.sym_id = sym_id
+        self.spec = spec
+
+    def step(
+        self,
+        exchange: FastClearingExchange,
+        oid_gen: Any,
+        rng: random.Random,
+        ts_ns: int,
+    ) -> None:
+        """Execute one agent step against the live Cython order book."""
+
+
+class InventorySkewMarketMakerBot(SimulationAgent):
     """Two-sided multi-level liquidity provider with inventory-driven price skew."""
 
     def __init__(
@@ -243,7 +305,7 @@ class InventorySkewMarketMakerBot:
                 self.active_oids.append(a_oid)
 
 
-class MomentumTrendAgent:
+class MomentumTrendAgent(SimulationAgent):
     """Short-window momentum & book-imbalance taker bot."""
 
     def __init__(self, account_id: int, sym_id: int, spec: SymbolSpec) -> None:
@@ -316,7 +378,7 @@ class MomentumTrendAgent:
             )
 
 
-class MeanReversionAgent:
+class MeanReversionAgent(SimulationAgent):
     """Contrarian agent pulling extreme deviations back toward rolling anchor."""
 
     def __init__(self, account_id: int, sym_id: int, spec: SymbolSpec) -> None:
@@ -369,7 +431,7 @@ class MeanReversionAgent:
             )
 
 
-class LiquidityShockAgent:
+class LiquidityShockAgent(SimulationAgent):
     """Poisson fat-tail stress agent & manual flash-shock injector."""
 
     def __init__(self, account_id: int) -> None:
@@ -428,7 +490,10 @@ class MultiAgentExchangeArena:
 
     USER_ACCOUNT_ID = 1  # Interactive trading terminal user account
 
-    def __init__(self, seed: int = 20261206) -> None:
+    def __init__(
+        self, seed: int = 20261206, *, symbols: tuple[SymbolSpec, ...] = DEFAULT_SYMBOLS,
+        warmup_steps: int = 60,
+    ) -> None:
         self.rng = random.Random(seed)
         self.bot_settings = BotSettings()
         self.flow_scheduler = NHPPFlowScheduler(seed=seed)
@@ -442,7 +507,7 @@ class MultiAgentExchangeArena:
             event_ring_cap=131072,
         )
         self.specs: dict[str, SymbolSpec] = {}
-        for sp in DEFAULT_SYMBOLS:
+        for sp in symbols:
             self.exchange.register_symbol(
                 sp.symbol, sp.lower_px_tick, sp.upper_px_tick, tick_step=sp.tick_step
             )
@@ -454,16 +519,17 @@ class MultiAgentExchangeArena:
         # Fund Interactive User Account (#1) + Isomorphic Live Strategy Account (#2) + Bot Accounts (#10..#40)
         self.exchange.deposit_cash(self.USER_ACCOUNT_ID, cash_from_str("10000000.000000"))
         self.exchange.deposit_cash(2, cash_from_str("5000000.000000"))
-        for sid in range(len(DEFAULT_SYMBOLS)):
+        for sid in range(len(symbols)):
             self.exchange.deposit_security(self.USER_ACCOUNT_ID, sid, 50_000)
             self.exchange.deposit_security(2, sid, 20_000)
 
         self.mm_bots: list[InventorySkewMarketMakerBot] = []
         self.trend_bots: list[MomentumTrendAgent] = []
         self.rev_bots: list[MeanReversionAgent] = []
+        self.custom_agents: list[SimulationAgent] = []
 
         acc_cursor = 10
-        for sid, sp in enumerate(DEFAULT_SYMBOLS):
+        for sid, sp in enumerate(symbols):
             # Two competing Market Makers per symbol
             for _ in range(2):
                 self.exchange.deposit_cash(acc_cursor, cash_from_str("100000000.000000"))
@@ -487,7 +553,7 @@ class MultiAgentExchangeArena:
         # Shock injector account (#90)
         self.shock_bot = LiquidityShockAgent(account_id=90)
         self.exchange.deposit_cash(90, cash_from_str("200000000.000000"))
-        for sid in range(len(DEFAULT_SYMBOLS)):
+        for sid in range(len(symbols)):
             self.exchange.deposit_security(90, sid, 500_000)
 
         # Live Isomorphic Strategy instance running on Account #2 + Interactive LiveStrategyManager!
@@ -498,7 +564,7 @@ class MultiAgentExchangeArena:
         self.live_iso_strategy.on_init(self.live_iso_adapter)
 
         self.live_manager = LiveStrategyManager()
-        for sp in DEFAULT_SYMBOLS:
+        for sp in symbols:
             self.live_manager.seed_account_position_cost(1, sp.symbol, 50_000, sp.ref_px_tick)
             self.live_manager.seed_account_position_cost(2, sp.symbol, 20_000, sp.ref_px_tick)
         self.live_manager.create_strategy(
@@ -511,8 +577,8 @@ class MultiAgentExchangeArena:
         )
 
         # Seed initial L2 order books & K-line history
-        base_ns = time.time_ns() - 60_000_000_000
-        for step_i in range(60):
+        base_ns = time.time_ns() - warmup_steps * 1_000_000_000
+        for step_i in range(warmup_steps):
             self.step_simulation(ts_ns=base_ns + step_i * 1_000_000_000, emit_snapshots=False)
         self.hub.ingest_from_exchange(emit_snapshots=True)
 
@@ -520,14 +586,14 @@ class MultiAgentExchangeArena:
         self._oid_counter += 1
         return self._oid_counter
 
-    def configure_bots(self, settings: BotSettings) -> None:
+    def configure_bots(self, settings: BotSettings, *, ts_ns: int | None = None) -> None:
         if settings == self.bot_settings:
             return
         old_settings = self.bot_settings
         self.bot_settings = settings
         if old_settings.quote_profile == settings.quote_profile:
             return
-        now_ns = time.time_ns()
+        now_ns = ts_ns if ts_ns is not None else time.time_ns()
         for maker in self.mm_bots:
             maker.configure(settings)
             maker.cancel_quotes(self.exchange, now_ns)
@@ -541,6 +607,7 @@ class MultiAgentExchangeArena:
         emit_snapshots: bool = True,
         *,
         poisson_regime: PoissonRegimeSpec | None = None,
+        reference_prices: dict[int, int] | None = None,
     ) -> int:
         """Advance one round of multi-agent trading + live isomorphic strategy + market data slicing."""
         now_ns = ts_ns or time.time_ns()
@@ -554,6 +621,7 @@ class MultiAgentExchangeArena:
                 self.next_order_id,
                 self.rng,
                 now_ns,
+                reference_px_tick=reference_prices.get(mm.sym_id) if reference_prices else None,
                 spread_pad_ticks=pad_ticks,
                 depth_scale=d_scale,
             )
@@ -561,10 +629,12 @@ class MultiAgentExchangeArena:
             tb.step(self.exchange, self.next_order_id, self.rng, now_ns)
         for rb in self.rev_bots:
             rb.step(self.exchange, self.next_order_id, self.rng, now_ns)
+        for ca in self.custom_agents:
+            ca.step(self.exchange, self.next_order_id, self.rng, now_ns)
 
         # Spontaneous Poisson shock modulated by current intraday liquidity regime
         if self.rng.random() < burst_p:
-            sid = self.rng.randrange(len(DEFAULT_SYMBOLS))
+            sid = self.rng.randrange(len(self.specs))
             s_dir = Side.BUY if self.rng.random() < 0.5 else Side.SELL
             if self.bot_settings.shock_qty:
                 auto_qty = max(1, self.bot_settings.shock_qty * 2 // 5)

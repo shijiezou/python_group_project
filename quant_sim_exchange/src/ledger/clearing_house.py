@@ -152,6 +152,69 @@ class ClearingExchangeEngine:
             ts_ns,
         )
 
+    def transfer_cash(
+        self,
+        from_account_id: int,
+        to_account_id: int,
+        amount_micro: int,
+        ts_ns: int = 0,
+    ) -> None:
+        if amount_micro < 0:
+            raise ValueError("Transfer amount must be non-negative")
+        if amount_micro == 0 or from_account_id == to_account_id:
+            return
+        avail = self.cash_available.get(from_account_id, 0)
+        if avail < amount_micro:
+            raise ValueError("Insufficient available cash for transfer")
+        self.cash_available[from_account_id] = check_i64(avail - amount_micro, "cash_available_from")
+        self.cash_available[to_account_id] = check_i64(
+            self.cash_available.get(to_account_id, 0) + amount_micro, "cash_available_to"
+        )
+        self.cash_frozen.setdefault(to_account_id, 0)
+        self._emit_journal(
+            "TRANSFER_CASH",
+            from_account_id,
+            "CASH",
+            (
+                JournalLeg(f"ASSET:USER_AVAILABLE:{from_account_id}", -amount_micro),
+                JournalLeg(f"ASSET:USER_AVAILABLE:{to_account_id}", amount_micro),
+            ),
+            ts_ns,
+        )
+
+    def transfer_security(
+        self,
+        from_account_id: int,
+        to_account_id: int,
+        symbol: str,
+        qty: int,
+        ts_ns: int = 0,
+    ) -> None:
+        if qty < 0:
+            raise ValueError("Transfer qty must be non-negative")
+        if symbol not in self.books:
+            raise KeyError(f"Unregistered symbol {symbol!r}")
+        if qty == 0 or from_account_id == to_account_id:
+            return
+        avail = self.sec_available[symbol].get(from_account_id, 0)
+        if avail < qty:
+            raise ValueError("Insufficient available security for transfer")
+        self.sec_available[symbol][from_account_id] = check_i64(avail - qty, "sec_available_from")
+        self.sec_available[symbol][to_account_id] = check_i64(
+            self.sec_available[symbol].get(to_account_id, 0) + qty, "sec_available_to"
+        )
+        self.sec_frozen[symbol].setdefault(to_account_id, 0)
+        self._emit_journal(
+            "TRANSFER_SEC",
+            from_account_id,
+            f"SEC:{symbol}",
+            (
+                JournalLeg(f"SEC:USER_AVAILABLE:{from_account_id}:{symbol}", -qty),
+                JournalLeg(f"SEC:USER_AVAILABLE:{to_account_id}:{symbol}", qty),
+            ),
+            ts_ns,
+        )
+
     def _emit_journal(
         self,
         ref_type: str,

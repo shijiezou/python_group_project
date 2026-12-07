@@ -425,6 +425,52 @@ cdef class FastClearingExchange:
         self.sec_avail[sym_id * self.max_accounts + account_id] += qty
         self.sec_initial_custody[sym_id] -= qty
 
+    def transfer_cash(self, int32_t from_account_id, int32_t to_account_id, int64_t amount_micro) -> None:
+        """Atomic double-entry cash transfer preserving sum(cash) + fee + issuance == 0."""
+        if (
+            from_account_id < 0
+            or from_account_id >= self.max_accounts
+            or to_account_id < 0
+            or to_account_id >= self.max_accounts
+        ):
+            raise ValueError("Invalid account_id for cash transfer")
+        if amount_micro < 0:
+            raise ValueError("Transfer amount_micro must be non-negative")
+        if amount_micro == 0 or from_account_id == to_account_id:
+            return
+        if self.cash_avail[from_account_id] < amount_micro:
+            raise ValueError("Insufficient available cash for transfer")
+        self.cash_avail[from_account_id] -= amount_micro
+        self.cash_avail[to_account_id] += amount_micro
+
+    def transfer_security(
+        self,
+        int32_t from_account_id,
+        int32_t to_account_id,
+        int32_t sym_id,
+        int64_t qty,
+    ) -> None:
+        """Atomic double-entry security transfer preserving sum(sec) + custody == 0."""
+        if (
+            from_account_id < 0
+            or from_account_id >= self.max_accounts
+            or to_account_id < 0
+            or to_account_id >= self.max_accounts
+            or sym_id < 0
+            or sym_id >= self.num_symbols
+        ):
+            raise ValueError("Invalid account_id or sym_id for security transfer")
+        if qty < 0:
+            raise ValueError("Transfer qty must be non-negative")
+        if qty == 0 or from_account_id == to_account_id:
+            return
+        cdef int32_t from_idx = sym_id * self.max_accounts + from_account_id
+        cdef int32_t to_idx = sym_id * self.max_accounts + to_account_id
+        if self.sec_avail[from_idx] < qty:
+            raise ValueError("Insufficient available security for transfer")
+        self.sec_avail[from_idx] -= qty
+        self.sec_avail[to_idx] += qty
+
     def get_cash_available(self, int32_t account_id) -> int:
         return self.cash_avail[account_id]
 
