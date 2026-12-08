@@ -168,7 +168,13 @@ def test_module7_and_8_fastapi_rest_and_websocket_endpoints() -> None:
     """Verify full REST & WebSocket terminal API, A-share 5-level shock, and zero-drift audit."""
     with TestClient(app) as client:
         r_sym = client.get("/api/symbols")
-        assert r_sym.status_code == 200 and len(r_sym.json()["symbols"]) == 4
+        assert r_sym.status_code == 200
+        result = r_sym.json()
+        symbols = {row["symbol"] for row in result["symbols"]}
+        assert {"000001.SZ", "300750.SZ", "600519.SH", "510300.SH"} <= symbols
+        if result["market_model"]:
+            assert len(symbols) == 101
+            assert result["market_model"]["counterparty_accounts"] == 406
 
         r_snap = client.get("/api/snapshot/000001.SZ")
         assert r_snap.status_code == 200

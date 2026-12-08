@@ -1,0 +1,90 @@
+:root { --chart-grid: rgba(255, 255, 255, 0.075); }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ground: #f0f2f5;
+  --panel: #fbfcfe;
+  --raised: #e9edf3;
+  --line: #cbd3dd;
+  --rule: #dde3eb;
+  --ink: #18212e;
+  --muted: #4b586b;
+  --text-75: #364354;
+  --accent: #454d95;
+  --action: #444b91;
+  --color-red: #b33148;
+  --color-green: #167352;
+  --color-amber: #865614;
+  --chart-grid: #dbe2eb;
+  --bg-canvas: var(--ground);
+  --bg-surface: var(--panel);
+  --bg-elevated: var(--raised);
+  --bg-glass: rgba(250, 251, 253, 0.96);
+  --border-subtle: var(--rule);
+  --border-strong: var(--line);
+  --text-primary: var(--ink);
+  --text-secondary: var(--muted);
+  --text-muted: #526175;
+  --accent-violet: var(--accent);
+  --up-green: var(--color-green);
+  --down-red: var(--color-red);
+  --warn-amber: var(--color-amber);
+  --cyan-ice: #14738c;
+}
+.theme-picker {
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.market-search-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+.market-search-bar input { width: min(100%, 330px); }
+#tickerStrip[data-expanded] {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 170px;
+  justify-content: start;
+  overflow-x: auto;
+}
+#tickerStrip[data-expanded] > button { border-left: 0; border-right: 1px solid var(--line); }
+#historySymbolSearch { margin: 7px 0; width: 100%; }
+#compareSymbols { max-height: 240px; overflow-y: auto; }
+:root[data-theme="light"] .modal-backdrop,
+:root[data-theme="light"] dialog::backdrop { background-color: rgba(27, 38, 54, 0.46); }
+:root[data-theme="light"] .btn-primary { color: #fff; }
+:root[data-theme="light"] .side-pill-track,
+:root[data-theme="light"] .ex-box-field { background: var(--raised); }
+:root[data-theme="light"] .game-logo strong,
+:root[data-theme="light"] .tab-btn.active,
+:root[data-theme="light"] .sym-tab.active { color: var(--ink); }
+:root[data-theme="light"] .news-chip.GOOD,
+:root[data-theme="light"] .side-btn.buy-active { color: var(--color-green); }
+:root[data-theme="light"] .news-chip.WARN,
+:root[data-theme="light"] .btn-close-pos { color: var(--color-amber); }
+:root[data-theme="light"] .news-chip.DANGER,
+:root[data-theme="light"] .side-btn.sell-active { color: var(--color-red); }
+:root[data-theme="light"] .survival-bar,
+:root[data-theme="light"] .vn-speech-box,
+:root[data-theme="light"] .ecg-box,
+:root[data-theme="light"] .game-watch-frame,
+:root[data-theme="light"] .book-step select { background: var(--panel); color: var(--ink); }
+:root[data-theme="light"] .vn-speaker,
+:root[data-theme="light"] .btn-violet { color: var(--accent); }
+:root[data-theme="light"] .btn-ice { color: var(--cyan-ice); }
+:root[data-theme="light"] .btn-amber,
+:root[data-theme="light"] .badge-warn { color: var(--color-amber); }
+:root[data-theme="light"] .badge-good,
+:root[data-theme="light"] #gameDepth .px-down,
+:root[data-theme="light"] #gameTape .px-down { color: var(--color-green); }
+:root[data-theme="light"] .badge-danger,
+:root[data-theme="light"] #gameDepth .px-up,
+:root[data-theme="light"] #gameTape .px-up { color: var(--color-red); }

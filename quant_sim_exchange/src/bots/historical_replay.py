@@ -137,14 +137,16 @@ class HistoricalReplayArena:
         self.error: str | None = None
         self.visible: dict[str, deque[HistoricalBar]] = {symbol: deque(maxlen=600) for symbol in names}
         self.tradable: set[str] = set()
+        initial_bot_id = 100 if len(names) > 80 else 10
         self.exchange = FastClearingExchange(
-            maker_fee_ppm=100, taker_fee_ppm=250, max_accounts=128, max_symbols=len(names),
+            maker_fee_ppm=100, taker_fee_ppm=250,
+            max_accounts=max(128, initial_bot_id + len(names)), max_symbols=len(names),
             enable_event_ring=True, event_ring_cap=65_536,
         )
         reference = {bar.symbol: bar.close for bar in self._groups[0]}
         self.specs: dict[str, SymbolSpec] = {}
         self.makers: dict[str, InventorySkewMarketMakerBot] = {}
-        for account, (symbol, name) in enumerate(names.items(), start=10):
+        for account, (symbol, name) in enumerate(names.items(), start=initial_bot_id):
             price = reference[symbol]
             step = PRICE_SCALE // 100
             # Size the dense price table from the first visible mark only.

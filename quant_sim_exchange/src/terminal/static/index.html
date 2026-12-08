@@ -617,6 +617,8 @@
     }
     @media (prefers-reduced-motion: reduce) { .btn-primary { transition: none; } }
   </style>
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/theme.js" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -632,6 +634,9 @@
         <a id="kurumiNav" href="/game" class="nav-btn" style="text-decoration:none; display:inline-flex; align-items:center;">久留美模拟器</a>
       </nav>
       <div class="top-tools">
+        <select id="simexTheme" class="theme-picker" aria-label="界面主题">
+          <option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option>
+        </select>
         <span class="tag" title="WebSocket 行情连接"><span id="wsDot" class="dot dot-amber"></span><span id="wsLabel">连接中</span></span>
         <button type="button" class="btn-ghost cmd-trigger" onclick="openCmdPalette()" aria-haspopup="dialog">
           <span class="search-icon" aria-hidden="true"></span>快捷命令 <kbd>Ctrl K</kbd>
@@ -644,6 +649,10 @@
     <section id="viewLive" class="view-section active" aria-label="模拟交易与实时策略盯盘">
       <h1 id="liveTitle" hidden>模拟交易</h1>
 
+      <div id="marketSearchBar" class="market-search-bar" hidden>
+        <input id="marketSearch" class="input" type="search" placeholder="搜索股票代码、简称或行业" aria-label="搜索交易标的">
+        <span id="marketModelStatus" class="tag" aria-live="off"></span>
+      </div>
       <div id="tickerStrip" class="ticker-strip" role="group" aria-label="选择交易标的">
         <p class="empty">正在加载标的…</p>
       </div>
@@ -1183,6 +1192,7 @@
                   <select id="compareStrategy" class="select"></select>
                 </label>
               </div>
+              <input id="historySymbolSearch" class="input" type="search" placeholder="搜索股票代码或简称" aria-label="筛选回测标的">
               <div id="compareSymbols" class="compare-symbols" role="group" aria-label="选择股票"></div>
               <p id="compareCoverage" class="compare-hint muted"></p>
               <p id="compareLocalHint" class="compare-hint muted">设置 SIMEX_REPLAY_STRATEGY 后重启，可选本地 Python 策略。</p>
@@ -1831,6 +1841,8 @@
           replayChartInterval = null;
         }
         symbolsMeta = data.symbols;
+        el("marketSearchBar").hidden = symbolsMeta.length <= 8;
+        renderMarketModel(data.market_model);
         updateMarketStatus(data);
         if (changed) {
           accountData = null;
@@ -1857,14 +1869,17 @@
       strip.style.setProperty("--ticker-columns", Math.max(1, symbolsMeta.length));
       if (strip.dataset.symbols !== symbols || !strip.querySelector(".ticker-card")) {
         strip.dataset.symbols = symbols;
+        strip.toggleAttribute("data-expanded", symbolsMeta.length > 8);
         strip.innerHTML = symbolsMeta.map(spec => `
           <button type="button" class="ticker-card" onclick="selectSymbol('${spec.symbol}')">
             <span class="ticker-name">${escapeHtml(spec.name)}</span><span class="ticker-px"></span>
             <span class="ticker-sym">${spec.symbol}</span><span class="ticker-change"></span>
           </button>`).join("");
       }
+      const query = el("marketSearch").value.trim().toUpperCase();
       symbolsMeta.forEach((spec, index) => {
         const button = strip.children[index];
+        button.hidden = Boolean(query) && !`${spec.symbol} ${spec.name} ${spec.sector || ""}`.toUpperCase().includes(query);
         button.classList.toggle("active", spec.symbol === currentSymbol);
         button.setAttribute("aria-pressed", String(spec.symbol === currentSymbol));
         updateTickerQuote(spec, spec.symbol === latestSnapshot?.symbol ? latestSnapshot.historical_bar?.close ?? latestSnapshot.last_price : spec.last_price);
@@ -1877,6 +1892,12 @@
       el("ticketSymLabel").textContent = spec.symbol;
       el("orderPriceInput").step = spec.tick_step;
     }
+
+    el("marketSearch").addEventListener("input", renderTickerStrip);
+    el("marketSearch").addEventListener("keydown", event => {
+      if (event.key !== "Enter") return;
+      el("tickerStrip").querySelector(".ticker-card:not([hidden])")?.click();
+    });
 
     function updateTickerQuote(spec, price) {
       const index = symbolsMeta.indexOf(spec);
@@ -2358,6 +2379,14 @@
       return out;
     }
 
+    function themeColor(token) {
+      return getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+    }
+    window.addEventListener("simex-theme", () => {
+      drawKlines();
+      renderHistoryCharts();
+    });
+
     function drawKlines() {
       if (klineDrawPending) return;
       klineDrawPending = true;
@@ -2393,7 +2422,7 @@
       }
       el("resetKlineZoom").disabled = !klineBars.length || (klineEnd === null && klineWindow === DEFAULT_KLINE_WINDOW);
       if (!klineBars.length) {
-        ctx.fillStyle = "#a2a2ab";
+        ctx.fillStyle = themeColor("--muted");
         ctx.textAlign = "center";
         ctx.fillText(klineMessage, W / 2, H / 2);
         el("statHighLow").textContent = "– / –";
@@ -2452,9 +2481,9 @@
       klineLayout = { W, H, padL, padR, padT, padB, priceH, start, end, slotCount, stepX, barW, xOf, yOf, priceAt, dec, indicators };
 
       // Subtle 5% white horizontal & vertical grid hairlines
-      ctx.strokeStyle = "rgba(255,255,255,0.045)";
+      ctx.strokeStyle = themeColor("--chart-grid");
       ctx.lineWidth = 1;
-      ctx.fillStyle = "#a2a2ab";
+      ctx.fillStyle = themeColor("--muted");
       ctx.textAlign = "left";
       for (let g = 0; g <= 4; g++) {
         const y = Math.round(padT + (priceH * g) / 4) + 0.5;
@@ -2545,8 +2574,8 @@
 
       // High / Low Callout Pins on Extreme Candles (matching reference screenshot!)
       if (bars.length >= 2) {
-        ctx.fillStyle = "#f0eff2";
-        ctx.strokeStyle = "rgba(240,239,242,0.75)";
+        ctx.fillStyle = themeColor("--ink");
+        ctx.strokeStyle = themeColor("--muted");
         ctx.lineWidth = 1;
         for (const [idx, val] of [[hiIdx, rawHigh], [loIdx, rawLow]]) {
           const cx = xOf(idx);
@@ -2661,7 +2690,7 @@
           ctx.fillText(mark.phase, x, y);
         }
       }
-      ctx.fillStyle = "#a2a2ab";
+      ctx.fillStyle = themeColor("--muted");
       ctx.textAlign = "center";
       const differentDates = dayFormat.format(bars[0].time * 1000) !== dayFormat.format(bars.at(-1).time * 1000);
       const formatTime = interval === "1d" ? dayFormat : differentDates ? chinaDayMinute : interval === "1s" ? chinaSecond : chinaMinute;
@@ -2690,12 +2719,12 @@
       ctx.restore();
 
       const tagY = Math.max(padT, Math.min(padT + priceH - 18, lastY - 9));
-      ctx.fillStyle = "#18181c";
+      ctx.fillStyle = themeColor("--raised");
       ctx.fillRect(W - padR + 2, tagY, padR - 4, 18);
       ctx.strokeStyle = lastUp ? "#f58288" : "#69c9a0";
       ctx.lineWidth = 1;
       ctx.strokeRect(W - padR + 2.5, tagY + 0.5, padR - 5, 17);
-      ctx.fillStyle = "#f0eff2";
+      ctx.fillStyle = themeColor("--ink");
       ctx.textAlign = "left";
       ctx.fillText(lastB.close.toFixed(dec), W - padR + 6, tagY + 12.5);
     }
@@ -3413,6 +3442,13 @@
       el("auditSummaryText").textContent = `最近对账 · 成交 ${number.format(report.total_trades)} 笔 · 撤单 ${number.format(report.total_cancels)} 笔 · 归集手续费 ${money.format(Number(report.exchange_fee_cny))} 元`;
     }
 
+    function renderMarketModel(model) {
+      const node = el("marketModelStatus");
+      node.textContent = model
+        ? `${symbolsMeta.length} 个标的 · ${model.counterparty_accounts} 个模拟席位 · ${model.phase}`
+        : `${symbolsMeta.length} 个标的`;
+    }
+
     function updateMarketStatus(data) {
       renderBotSettings(data);
       const next = data.replay ?? null;
@@ -3580,12 +3616,13 @@
       status("compareStatus", "正在读取本地行情与策略…");
       try {
         compareOptions = await request("/api/backtest/history/options");
-        const oldPeriod = el("comparePeriod").value || "5m";
+        const oldPeriod = el("comparePeriod").value || "1d";
         const oldStrategy = el("compareStrategy").value;
         el("comparePeriod").innerHTML = Object.entries(replayLabels)
           .filter(([period]) => compareOptions.series.some(row => row.period === period))
           .map(([period, label]) => `<option value="${period}">${label}</option>`).join("");
         if ([...el("comparePeriod").options].some(option => option.value === oldPeriod)) el("comparePeriod").value = oldPeriod;
+        else if ([...el("comparePeriod").options].some(option => option.value === "1d")) el("comparePeriod").value = "1d";
         el("compareStrategy").innerHTML = compareOptions.strategies.map(item =>
           `<option value="${item.id}">${escapeHtml(item.label)}</option>`).join("");
         if ([...el("compareStrategy").options].some(option => option.value === oldStrategy)) el("compareStrategy").value = oldStrategy;
@@ -3613,21 +3650,30 @@
       const selection = new Set((remembered.length ? remembered : series.slice(0, 3)).map(row => row.symbol));
       el("compareSymbols").innerHTML = series.map(row =>
         `<label><input type="checkbox" value="${row.symbol}" ${selection.has(row.symbol) ? "checked" : ""}>${escapeHtml(row.name)} <span class="muted">${row.symbol}</span></label>`).join("");
+      filterCompareSymbols();
       updateCompareCoverage(true);
     }
+
+    function filterCompareSymbols() {
+      const query = el("historySymbolSearch").value.trim().toUpperCase();
+      for (const label of el("compareSymbols").children) {
+        label.hidden = !label.textContent.toUpperCase().includes(query);
+      }
+    }
+    el("historySymbolSearch").addEventListener("input", filterCompareSymbols);
 
     function updateCompareCoverage(suggestDates = false) {
       const symbols = selectedCompareSymbols();
       compareSelection = new Set(symbols);
-      el("compareRun").disabled = compareBusy || !symbols.length || symbols.length > 6;
+      el("compareRun").disabled = compareBusy || !symbols.length || symbols.length > (compareOptions.max_symbols || 100);
       const series = compareOptions.series.filter(row => row.period === el("comparePeriod").value && compareSelection.has(row.symbol));
       const node = el("compareCoverage");
       if (!series.length) {
         node.textContent = compareOptions.series.length ? "请选择股票" : "所选周期暂无缓存";
         return;
       }
-      if (symbols.length > 6) {
-        node.textContent = "单次最多选择 6 只股票";
+      if (symbols.length > (compareOptions.max_symbols || 100)) {
+        node.textContent = `单次最多选择 ${compareOptions.max_symbols || 100} 只股票`;
         return;
       }
       const earliest = series.map(row => row.start).sort().at(-1);
@@ -3636,9 +3682,10 @@
       const windows = readCompareWindows();
       if (!suggestDates || windows.some(window => window.start || window.end) || earliest >= latest) return;
       const daysBack = days => new Date(Date.parse(latest) - days * 86400_000).toISOString().slice(0, 10);
-      const recentStart = daysBack(6) > earliest ? daysBack(6) : latest;
+      const defaultDays = el("comparePeriod").value === "1d" ? 90 : 7;
+      const recentStart = daysBack(defaultDays - 1) > earliest ? daysBack(defaultDays - 1) : latest;
       const priorEnd = new Date(Date.parse(recentStart) - 86400_000).toISOString().slice(0, 10);
-      const priorStart = daysBack(13) > earliest ? daysBack(13) : earliest;
+      const priorStart = daysBack(defaultDays * 2 - 1) > earliest ? daysBack(defaultDays * 2 - 1) : earliest;
       if (priorStart <= priorEnd) {
         renderCompareWindows([{ start: priorStart, end: priorEnd }, { start: recentStart, end: latest }]);
       }
@@ -3777,6 +3824,7 @@
       try {
         const tel = await request("/api/sim/speed");
         renderSpeedControls(tel);
+        renderMarketModel(tel.market_model);
       } catch {}
     }
 

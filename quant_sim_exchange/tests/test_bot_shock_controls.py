@@ -81,4 +81,5 @@ def _cache_fixture(tmp_path, monkeypatch):
 
     monkeypatch.setattr(history, "fetch_sina", fetch)
     monkeypatch.setattr(terminal, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(terminal, "bundled_history_path", lambda: None)
     terminal.history_store().download(SYMBOLS, "5m", DAY, DAY)

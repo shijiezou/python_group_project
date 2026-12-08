@@ -738,7 +738,7 @@ def test_macro_modal_cooldown_uses_market_time_and_wall_time(tmp_path: Path, mon
 
     director.resolve_event_choice("cancel_and_hedge")
     next_due = director.next_macro_event_mono
-    assert next_due - first_due >= 240
+    assert next_due >= first_due + 240
     wall[0] = director.next_macro_event_wall + 1
     assert not director.step(now_mono=next_due - 1)["paused_for_event"]
     assert director.step(now_mono=next_due)["paused_for_event"]

@@ -20,6 +20,7 @@ import random
 import time
 from typing import Any
 
+from src.bots.market_behavior import BroadMarketFlow
 from src.core.fixed_point import cash_from_str, price_from_str
 from src.core.models import OrderType, Side, STPMode, TimeInForce
 from src.ledger.reconcile_audit import ReconciliationReport, run_independent_reconciliation
@@ -492,16 +493,18 @@ class MultiAgentExchangeArena:
 
     def __init__(
         self, seed: int = 20261206, *, symbols: tuple[SymbolSpec, ...] = DEFAULT_SYMBOLS,
-        warmup_steps: int = 60,
+        warmup_steps: int = 60, broad_market: bool = False,
     ) -> None:
         self.rng = random.Random(seed)
+        self.market_flow = BroadMarketFlow(symbols, seed) if broad_market else None
+        initial_bot_id = 100 if len(symbols) > 16 else 10
         self.bot_settings = BotSettings()
         self.flow_scheduler = NHPPFlowScheduler(seed=seed)
         self.exchange = FastClearingExchange(
             maker_fee_ppm=100,
             taker_fee_ppm=250,
-            max_accounts=128,
-            max_symbols=16,
+            max_accounts=max(128, initial_bot_id + 4 * len(symbols)),
+            max_symbols=max(16, len(symbols)),
             initial_arena_cap=131072,
             enable_event_ring=True,
             event_ring_cap=131072,
@@ -513,13 +516,16 @@ class MultiAgentExchangeArena:
             )
             self.specs[sp.symbol] = sp
 
-        self.hub = MarketDataHub(self.exchange)
+        self.hub = MarketDataHub(self.exchange, ring_capacity=8192 if broad_market else 65_536)
         self._oid_counter: int = 1_000
 
         # Fund Interactive User Account (#1) + Isomorphic Live Strategy Account (#2) + Bot Accounts (#10..#40)
         self.exchange.deposit_cash(self.USER_ACCOUNT_ID, cash_from_str("10000000.000000"))
         self.exchange.deposit_cash(2, cash_from_str("5000000.000000"))
-        for sid in range(len(symbols)):
+        initial_symbols = {spec.symbol for spec in DEFAULT_SYMBOLS}
+        initial_positions = [(sid, sp) for sid, sp in enumerate(symbols)
+                             if not broad_market or sp.symbol in initial_symbols]
+        for sid, _ in initial_positions:
             self.exchange.deposit_security(self.USER_ACCOUNT_ID, sid, 50_000)
             self.exchange.deposit_security(2, sid, 20_000)
 
@@ -528,7 +534,7 @@ class MultiAgentExchangeArena:
         self.rev_bots: list[MeanReversionAgent] = []
         self.custom_agents: list[SimulationAgent] = []
 
-        acc_cursor = 10
+        acc_cursor = initial_bot_id
         for sid, sp in enumerate(symbols):
             # Two competing Market Makers per symbol
             for _ in range(2):
@@ -556,6 +562,12 @@ class MultiAgentExchangeArena:
         for sid in range(len(symbols)):
             self.exchange.deposit_security(90, sid, 500_000)
 
+        if self.market_flow is not None:
+            account = self.market_flow.ACCOUNT_ID
+            self.exchange.deposit_cash(account, cash_from_str("2000000000"))
+            for sid in range(len(symbols)):
+                self.exchange.deposit_security(account, sid, 500_000)
+
         # Live Isomorphic Strategy instance running on Account #2 + Interactive LiveStrategyManager!
         self.live_iso_adapter = LiveExchangeStrategyAdapter(account_id=2, exchange=self.exchange)
         self.live_iso_strategy = DualMATrendStrategy(
@@ -564,7 +576,7 @@ class MultiAgentExchangeArena:
         self.live_iso_strategy.on_init(self.live_iso_adapter)
 
         self.live_manager = LiveStrategyManager()
-        for sp in symbols:
+        for _, sp in initial_positions:
             self.live_manager.seed_account_position_cost(1, sp.symbol, 50_000, sp.ref_px_tick)
             self.live_manager.seed_account_position_cost(2, sp.symbol, 20_000, sp.ref_px_tick)
         self.live_manager.create_strategy(
@@ -615,6 +627,9 @@ class MultiAgentExchangeArena:
         d_scale = poisson_regime.depth_scale if poisson_regime is not None else 1.0
         burst_p = poisson_regime.burst_prob if poisson_regime is not None else 0.03
 
+        if self.market_flow is not None and reference_prices is None:
+            reference_prices = self.market_flow.advance(self.exchange)
+
         for mm in self.mm_bots:
             mm.step(
                 self.exchange,
@@ -631,6 +646,9 @@ class MultiAgentExchangeArena:
             rb.step(self.exchange, self.next_order_id, self.rng, now_ns)
         for ca in self.custom_agents:
             ca.step(self.exchange, self.next_order_id, self.rng, now_ns)
+
+        if self.market_flow is not None:
+            self.market_flow.submit(self.exchange, self.next_order_id, now_ns, d_scale)
 
         # Spontaneous Poisson shock modulated by current intraday liquidity regime
         if self.rng.random() < burst_p:

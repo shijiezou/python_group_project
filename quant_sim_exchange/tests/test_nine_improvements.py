@@ -230,7 +230,7 @@ def test_imp6_python_strategy_client_sdk_sync_execution() -> None:
     with TestClient(terminal.app) as raw_client:
         with SimExchangeClient(http_client=raw_client) as sdk:
             syms = sdk.get_symbols()["symbols"]
-            assert len(syms) == 4
+            assert {row["symbol"] for row in syms} >= {"000001.SZ", "300750.SZ", "600519.SH", "510300.SH"}
 
             strat = PassiveSpreadMakerStrategy(symbol="000001.SZ", quote_qty=100, requote_interval_ticks=1)
             run_info = sdk.run_strategy_polling(strat, symbol="000001.SZ", account_id=1, steps=4, interval_sec=0.0)

@@ -1,6 +1,5 @@
 """Read-only chart API. The standalone app can serve an already running terminal."""
 
-from pathlib import Path as FilePath
 import time
 from typing import Annotated, Literal
 
@@ -8,15 +7,15 @@ from fastapi import APIRouter, Depends, FastAPI, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 
-from src.market_data.history import SOURCE, HistoryStore
+from src.market_data.history import SOURCE, HistoryStore, bundled_history_path
+from src.storage.data_paths import data_directory
 
 
 router = APIRouter()
 
 
 def chart_history_store() -> HistoryStore:
-    root = FilePath(__file__).resolve().parents[2]
-    return HistoryStore(root / "data" / "replay" / "sina.sqlite3")
+    return HistoryStore(data_directory() / "replay" / "sina.sqlite3", seed_path=bundled_history_path())
 
 
 @router.get("/api/history/chart/{symbol}")

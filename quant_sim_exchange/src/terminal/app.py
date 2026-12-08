@@ -8,13 +8,16 @@ from dataclasses import asdict
 from datetime import date
 import json
 import logging
+import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 import time
 from typing import Annotated, Any, Literal
 
 from anyio import CancelScope
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 import numpy as np
 import pyarrow as pa
 import pyarrow.ipc as pa_ipc
@@ -29,6 +32,7 @@ from src.backtest.portfolio_engine import (
     run_shared_pool_portfolio_backtest,
 )
 from src.bots.historical_replay import HistoricalReplayArena, load_local_strategy
+from src.bots.market_universe import market_universe
 from src.bots.simulation_agents import (
     DEFAULT_SYMBOLS,
     MAX_BOT_ORDER_QTY,
@@ -39,16 +43,17 @@ from src.bots.simulation_agents import (
 from src.core.fixed_point import CASH_SCALE, PRICE_SCALE, price_from_str
 from src.core.models import OrderType, Side, STPMode, TimeInForce
 from src.distributed.grid_scheduler import GridSearchScheduler, expand_param_grid
-from src.market_data.history import MAX_SYMBOLS, SOURCE, HistoryStore
+from src.market_data.catalog import STOCK_SECTORS
+from src.market_data.history import MAX_SYMBOLS, SOURCE, HistoryStore, bundled_history_path
 from src.market_data.hub import KLINE_SECONDS
+from src.storage.data_paths import data_directory
 from src.storage.parquet_store import ParquetTickStore
 from src.storage.snapshot_store import ExchangeSnapshotStore
 from src.strategies.live_manager import STRATEGY_TEMPLATES
 from src.game.router import game_runtime, router as kurumi_game_router
 from src.terminal.history_chart import chart_history_store, router as history_chart_router
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = PROJECT_ROOT / "data"
+DATA_DIR = data_directory()
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 logger = logging.getLogger(__name__)
 
@@ -220,7 +225,11 @@ def _arrow_row_count(arrow_path: Path) -> int:
 
 class ExchangeAppState:
     def __init__(self) -> None:
-        self.demo_arena = MultiAgentExchangeArena(seed=20261206)
+        symbols = market_universe(bundled_history_path())
+        expanded = len(symbols) > len(DEFAULT_SYMBOLS)
+        self.demo_arena = MultiAgentExchangeArena(
+            seed=20261206, symbols=symbols, broad_market=expanded, warmup_steps=12 if expanded else 60,
+        )
         self.replay: HistoricalReplayArena | None = None
         self.replay_running = False
         self.replay_rate = 2.0
@@ -258,7 +267,9 @@ class ExchangeAppState:
         if replay is not None:
             replay["running"] = self.replay_running and not replay["finished"]
             replay["seconds_per_bar"] = self.replay_rate
+        market_flow = self.demo_arena.market_flow if replay is None else None
         return {
+            "market_model": market_flow.status() if market_flow is not None else None,
             "market_id": self.market_id,
             "sim_running": replay["running"] if replay else self.sim_running,
             "replay": replay,
@@ -484,13 +495,38 @@ app = FastAPI(
 )
 
 
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
 @app.get("/")
 async def index_page() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/api/preferences/theme")
+def read_theme() -> dict:
+    try:
+        value = (DATA_DIR / "theme.txt").read_text(encoding="utf-8").strip()
+    except FileNotFoundError:
+        value = None
+    return {"theme": value if value in {"light", "dark", "system"} else None}
+
+
+@app.put("/api/preferences/theme")
+def save_theme(theme: Annotated[Literal["dark", "light", "system"], Body()]) -> dict:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=DATA_DIR, delete=False) as handle:
+        temporary = Path(handle.name)
+        handle.write(theme)
+    try:
+        os.replace(temporary, DATA_DIR / "theme.txt")
+    finally:
+        temporary.unlink(missing_ok=True)
+    return {"theme": theme}
+
+
 def history_store() -> HistoryStore:
-    return HistoryStore(DATA_DIR / "replay" / "sina.sqlite3")
+    return HistoryStore(DATA_DIR / "replay" / "sina.sqlite3", seed_path=bundled_history_path())
 
 
 app.include_router(history_chart_router)
@@ -529,7 +565,7 @@ async def download_history(req: HistoryRequestModel) -> dict:
 async def start_replay(req: ReplayStartModel) -> dict:
     try:
         names, bars = await asyncio.to_thread(history_store().load, req.symbols, req.period, req.start, req.end)
-        arena = HistoricalReplayArena(names, bars, req.period, load_local_strategy())
+        arena = await asyncio.to_thread(HistoricalReplayArena, names, bars, req.period, load_local_strategy())
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     state.replay_rate = req.seconds_per_bar
@@ -568,6 +604,7 @@ async def get_symbols() -> dict[str, Any]:
             {
                 "symbol": sp.symbol,
                 "name": sp.name,
+                "sector": STOCK_SECTORS.get(sp.symbol),
                 "ref_price": round(sp.ref_px_tick / PRICE_SCALE, 4),
                 "lower_limit": round(sp.lower_px_tick / PRICE_SCALE, 4),
                 "upper_limit": round(sp.upper_px_tick / PRICE_SCALE, 4),
@@ -947,7 +984,9 @@ async def toggle_sim() -> dict[str, Any]:
 
 @app.get("/api/sim/speed")
 async def get_sim_speed() -> dict[str, Any]:
-    return state.demo_arena.flow_scheduler.telemetry(state.sim_speed, state.poisson_mode)
+    telemetry = state.demo_arena.flow_scheduler.telemetry(state.sim_speed, state.poisson_mode)
+    flow = state.demo_arena.market_flow if state.replay is None else None
+    return {**telemetry, "market_model": flow.status() if flow is not None else None}
 
 
 @app.post("/api/sim/speed")
@@ -1090,20 +1129,21 @@ async def list_snapshots() -> dict[str, Any]:
 async def save_snapshot(req: SnapshotSaveModel) -> dict[str, Any]:
     if state.replay is not None:
         raise HTTPException(status_code=409, detail="历史回放模式下不支持保存主仿真场快照，请先退出回放")
-    meta = await asyncio.to_thread(snapshot_store().save_arena_snapshot, state.demo_arena, req.label)
+    meta = snapshot_store().save_arena_snapshot(state.demo_arena, req.label)
     return {"saved": meta, "snapshots": await asyncio.to_thread(snapshot_store().list_snapshots)}
 
 
 @app.post("/api/snapshots/load")
 async def load_snapshot(req: SnapshotLoadModel) -> dict[str, Any]:
-    if state.replay is not None:
-        state.switch_replay(None)
     try:
-        restored = await asyncio.to_thread(snapshot_store().load_into_arena, state.demo_arena, req.snapshot_id)
+        arena, restored = snapshot_store().restore_terminal(state.demo_arena, req.snapshot_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    state.demo_arena.live_manager._hub_frame_cursors.clear()
-    state.bump_market_epoch()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    state.demo_arena = arena
+    arena.live_manager._hub_frame_cursors.clear()
+    state.switch_replay(None)
     return {
         "restored": restored,
         "status": state.status(),
@@ -1270,6 +1310,7 @@ async def run_portfolio_backtest_endpoint(req: PortfolioRunRequestModel) -> dict
 async def get_historical_backtest_options() -> dict:
     return {
         "source": SOURCE,
+        "max_symbols": MAX_SYMBOLS,
         "strategies": available_strategies(),
         "series": await asyncio.to_thread(history_store().catalog),
     }

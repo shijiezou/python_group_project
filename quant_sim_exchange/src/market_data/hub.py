@@ -316,8 +316,11 @@ class MarketDataHub:
         }
 
     def publish_snapshots(self, symbols: Iterable[str]) -> None:
-        if self._subscribers:
-            for symbol in symbols:
+        if not self._subscribers:
+            return
+        subscriptions = [sub.symbols for sub in self._subscribers]
+        for symbol in symbols:
+            if any(selected is None or symbol in selected for selected in subscriptions):
                 self._broadcast(self.build_l2_snapshot(symbol))
 
     def _broadcast(self, msg: dict[str, Any]) -> None:

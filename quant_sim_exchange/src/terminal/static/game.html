@@ -1039,6 +1039,8 @@
       box-shadow: 0 10px 28px rgba(0,0,0,0.5);
     }
   </style>
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/theme.js" defer></script>
 </head>
 <body>
   <div class="app-shell">
@@ -1093,6 +1095,9 @@
       </div>
 
       <div class="top-actions">
+        <select id="simexTheme" class="theme-picker" aria-label="界面主题">
+          <option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option>
+        </select>
         <span id="wsBadge" class="badge">WS 连接中</span>
         <button type="button" class="btn" onclick="restartCurrentChapter()">重开本章</button>
         <button type="button" class="btn btn-violet" onclick="openNewspaperReport()">久留美日报</button>

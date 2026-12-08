@@ -63,6 +63,7 @@ def test_compare_same_local_strategy_with_fresh_accounts_and_exact_slippage(tmp_
     monkeypatch.setenv("SIMEX_REPLAY_STRATEGY_PARAMS", '{"qty": 100}')
     monkeypatch.setattr(history, "fetch_sina", fixture_bars)
     monkeypatch.setattr(terminal, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(terminal, "bundled_history_path", lambda: None)
     terminal.history_store().download(SYMBOLS, "5m", DAYS[0], DAYS[1])
     payload = {
         "symbols": SYMBOLS, "period": "5m", "strategy": "local",

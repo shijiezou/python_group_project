@@ -94,6 +94,7 @@ class ExchangeSnapshotStore:
             "oid_counter": int(getattr(arena, "_oid_counter", 100_000)),
             "bot_settings": asdict(arena.bot_settings) if hasattr(arena, "bot_settings") else None,
             "mm_active_oids": mm_oids,
+            "symbol_specs": [asdict(spec) for spec in arena.specs.values()],
             "exchange_state": ex_state,
             "klines_1s": klines_1s,
             "klines_1m": klines_1m,
@@ -157,9 +158,7 @@ class ExchangeSnapshotStore:
             for r in rows
         ]
 
-    def load_into_arena(self, arena: Any, snapshot_id: str) -> dict[str, Any]:
-        from src.bots.simulation_agents import BotSettings
-        from src.market_data.hub import KLineBar
+    def _read(self, snapshot_id: str) -> tuple[str, float, dict]:
 
         with closing(self._connect()) as con:
             row = con.execute(
@@ -171,7 +170,42 @@ class ExchangeSnapshotStore:
 
         label, created_at, blob = row
         envelope = json.loads(zlib.decompress(blob).decode("utf-8"))
+        return label, created_at, envelope
+
+    def restore_terminal(self, arena: Any, snapshot_id: str) -> tuple[Any, dict]:
+        from src.bots.simulation_agents import DEFAULT_SYMBOLS, MultiAgentExchangeArena, SymbolSpec
+
+        row = self._read(snapshot_id)
+        envelope = row[2]
+        existing = tuple(arena.specs.values())
+        saved = envelope.get("symbol_specs")
+        if saved is not None:
+            specs = tuple(SymbolSpec(**spec) for spec in saved)
+        else:
+            # Legacy terminal snapshots predate the expanded symbol universe.
+            keys = ("symbol", "lower_px", "upper_px", "tick_step")
+            stored = [tuple(symbol[key] for key in keys) for symbol in envelope["exchange_state"]["symbols"]]
+            legacy = [(sp.symbol, sp.lower_px_tick, sp.upper_px_tick, sp.tick_step) for sp in DEFAULT_SYMBOLS]
+            specs = DEFAULT_SYMBOLS if stored == legacy else existing
+        if existing != specs:
+            arena = MultiAgentExchangeArena(
+                symbols=specs, warmup_steps=0, broad_market=len(specs) > len(DEFAULT_SYMBOLS),
+            )
+        return arena, self._restore(arena, snapshot_id, row)
+
+    def load_into_arena(self, arena: Any, snapshot_id: str) -> dict[str, Any]:
+        return self._restore(arena, snapshot_id, self._read(snapshot_id))
+
+    def _restore(self, arena: Any, snapshot_id: str, row: tuple[str, float, dict]) -> dict[str, Any]:
+        from src.bots.simulation_agents import BotSettings
+        from src.market_data.hub import KLineBar
+
+        label, created_at, envelope = row
         audit = arena.exchange.restore_state(envelope["exchange_state"])
+        flow = getattr(arena, "market_flow", None)
+        if flow is not None:
+            flow.marks = [symbol["last_px"] or spec.ref_px_tick for spec, symbol in
+                          zip(flow.specs, envelope["exchange_state"]["symbols"], strict=True)]
 
         max_oid = max(
             [int(envelope.get("oid_counter", 1_000))]

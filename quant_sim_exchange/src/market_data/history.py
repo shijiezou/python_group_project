@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from src.core.fixed_point import PRICE_SCALE, price_from_str
+from src.market_data.catalog import STOCK_NAMES
 
 CHINA_TIME = timezone(timedelta(hours=8))
 PERIOD_CODES = {"5m": 5, "15m": 15, "30m": 30, "60m": 60, "1d": 240}
@@ -32,8 +33,14 @@ ENDPOINTS = (
 )
 FETCH_LIMIT = 1023
 KNOWN_NAMES = {"000001.SZ": "平安银行", "300750.SZ": "宁德时代", "600519.SH": "贵州茅台"}
-MAX_SYMBOLS = 6
-MAX_BARS = 20_000
+MAX_SYMBOLS = 100
+MAX_BARS = 800_000
+
+
+def bundled_history_path() -> Path | None:
+    root = Path(__file__).resolve().parents[2]
+    paths = (root / "assets" / "market_history.sqlite3", root / "data" / "bundled" / "market_history.sqlite3")
+    return next((path for path in paths if path.is_file()), None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,11 +83,13 @@ def validate_selection(symbols: list[str], period: str, start: date, end: date) 
     return symbols
 
 
-def fetch_sina(symbol: str, period: str, start: date, end: date) -> tuple[str, list[HistoricalBar]]:
+def fetch_sina(
+    symbol: str, period: str, start: date, end: date, *, limit: int = FETCH_LIMIT,
+) -> tuple[str, list[HistoricalBar]]:
     code, market = symbol.split(".")
     query = urlencode({
         "symbol": market.lower() + code, "scale": PERIOD_CODES[period],
-        "ma": "no", "datalen": FETCH_LIMIT,
+        "ma": "no", "datalen": limit,
     })
     errors = []
     for endpoint in ENDPOINTS:
@@ -119,16 +128,17 @@ def fetch_sina(symbol: str, period: str, start: date, end: date) -> tuple[str, l
         first = min(row["day"] for row in payload)[:10]
         last = max(row["day"] for row in payload)[:10]
         raise ValueError(f"{symbol} 在所选区间没有已完成的 K 线，数据源当前范围 {first} 至 {last}")
-    return KNOWN_NAMES.get(symbol, symbol), bars
+    return KNOWN_NAMES.get(symbol, STOCK_NAMES.get(symbol, symbol)), bars
 
 
 class HistoryStore:
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, seed_path: Path | None = None) -> None:
         self.path = path
+        self.seed_path = seed_path
 
     def connect(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        db = sqlite3.connect(self.path, timeout=10)
+        db = sqlite3.connect(self.path, timeout=30, uri=True)
         db.executescript("""
             CREATE TABLE IF NOT EXISTS instruments (symbol TEXT PRIMARY KEY, name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS bars (
@@ -138,7 +148,30 @@ class HistoryStore:
                 PRIMARY KEY (period, symbol, ts)
             );
         """)
-        return db
+        try:
+            if self.seed_path is not None:
+                self._merge_offline_seed(db, self.seed_path)
+            return db
+        except Exception:
+            db.close()
+            raise
+
+    def _merge_offline_seed(self, db: sqlite3.Connection, seed: Path) -> None:
+        stamp = seed.stat()
+        version = f"{stamp.st_size}:{stamp.st_mtime_ns}"
+        db.execute("CREATE TABLE IF NOT EXISTS imported_offline_seeds (version TEXT PRIMARY KEY)")
+        if db.execute("SELECT 1 FROM imported_offline_seeds WHERE version=?", (version,)).fetchone():
+            return
+        db.execute("ATTACH DATABASE ? AS packaged", (seed.resolve().as_uri() + "?mode=ro",))
+        try:
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if not db.execute("SELECT 1 FROM imported_offline_seeds WHERE version=?", (version,)).fetchone():
+                    db.execute("INSERT OR IGNORE INTO instruments SELECT * FROM packaged.instruments")
+                    db.execute("INSERT OR IGNORE INTO bars SELECT * FROM packaged.bars")
+                    db.execute("INSERT INTO imported_offline_seeds VALUES (?)", (version,))
+        finally:
+            db.execute("DETACH DATABASE packaged")
 
     def download(self, symbols: list[str], period: str, start: date, end: date) -> list[dict]:
         symbols = validate_selection(symbols, period, start, end)

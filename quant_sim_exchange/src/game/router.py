@@ -16,9 +16,10 @@ from src.game.scenario_director import KurumiScenarioDirector
 from src.game.fictional_market import SECOND_NS
 from src.game.institution import FOLLOW_MAX_BUDGET, FOLLOW_MIN_BUDGET
 from src.market_data.hub import KLINE_SECONDS
+from src.storage.data_paths import data_directory
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = PROJECT_ROOT / "data"
+DATA_DIR = data_directory()
 STATIC_DIR = PROJECT_ROOT / "src" / "terminal" / "static"
 logger = logging.getLogger(__name__)
 
