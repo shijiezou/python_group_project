@@ -212,6 +212,7 @@ class LiveExchangeStrategyAdapter(IsomorphicContext):
         self._now_ns: int = 0
         self._oid_seq: int = oid_base + account_id * 100_000
         self._on_order_accepted = on_order_accepted
+        self.journal = None
         self._history: dict[str, deque[int]] = {
             s: deque(maxlen=history_capacity) for s in exchange.id_to_sym
         }
@@ -271,6 +272,13 @@ class LiveExchangeStrategyAdapter(IsomorphicContext):
             1,
             self._now_ns,
         )
+        if self.journal is not None:
+            self.journal.record_order({
+                "order_id": oid, "account_id": self._account_id, "symbol": symbol,
+                "side": side.name, "order_type": order_type.name, "tif": tif.name,
+                "price_tick": price_tick, "qty": qty, "source_type": "STRATEGY",
+                "source_label": "内置同构双均线策略", "strategy_id": "system_dual_ma",
+            }, rc, self._now_ns)
         if rc not in (1, 2, 3, 4):
             return -rc
         if self._on_order_accepted is not None:

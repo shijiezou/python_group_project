@@ -199,6 +199,7 @@ class MarketDataHub:
         self._subscribers: set[SubscriberClient] = set()
         self.total_ingested_events: int = 0
         self.total_broadcast_frames: int = 0
+        self.journal = None
 
         for sym in getattr(exchange, "id_to_sym", []):
             self.ensure_symbol(sym)
@@ -227,6 +228,9 @@ class MarketDataHub:
         raw_events = self.exchange.drain_events(16_384)
         if not raw_events:
             return 0
+
+        if self.journal is not None:
+            self.journal.record_events(raw_events)
 
         touched_sym_ids: set[int] = set()
         id_to_sym = self.exchange.id_to_sym

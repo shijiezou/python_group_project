@@ -15,8 +15,8 @@ import time
 from typing import Annotated, Any, Literal
 
 from anyio import CancelScope
-from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi import Body, Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 import numpy as np
 import pyarrow as pa
@@ -24,6 +24,7 @@ import pyarrow.ipc as pa_ipc
 from pydantic import BaseModel, Field
 
 from src.analytics.latency_tracker import EndToEndLatencyTracker
+from src.analytics.trade_statement import statement_csv, statement_html
 from src.backtest.corporate_actions import CorporateActionEvent
 from src.backtest.historical_comparison import available_strategies, compare_history, compare_shock_history
 from src.backtest.portfolio_engine import (
@@ -49,6 +50,7 @@ from src.market_data.hub import KLINE_SECONDS
 from src.storage.data_paths import data_directory
 from src.storage.parquet_store import ParquetTickStore
 from src.storage.snapshot_store import ExchangeSnapshotStore
+from src.storage.trade_journal import JournalSession, TradeJournalStore, arena_configuration, event_csv, report_html
 from src.strategies.live_manager import STRATEGY_TEMPLATES
 from src.game.router import game_runtime, router as kurumi_game_router
 from src.terminal.history_chart import chart_history_store, router as history_chart_router
@@ -72,6 +74,25 @@ class OrderRequestModel(BaseModel):
     stp_mode: str = Field(default="CANCEL_OLDEST", pattern="^(NONE|CANCEL_OLDEST|CANCEL_NEWEST|CANCEL_BOTH)$")
     take_profit_price: float | None = Field(default=None, gt=0.0)
     stop_loss_price: float | None = Field(default=None, gt=0.0)
+
+
+class JournalStartModel(BaseModel):
+    label: str = Field(min_length=1, max_length=80, pattern=r"\S")
+
+
+class JournalFilters(BaseModel):
+    symbol: str | None = None
+    source_type: Literal["MANUAL", "STRATEGY", "UNKNOWN"] | None = None
+    strategy_id: str | None = None
+    account_id: int | None = Field(default=None, ge=1)
+    event_type: Literal["ORDER", "CARRY", "FILL", "CANCEL", "STRATEGY", "CONFIG"] | None = None
+    start_ns: int | None = Field(default=None, ge=0, le=2**63 - 1)
+    end_ns: int | None = Field(default=None, ge=0, le=2**63 - 1)
+
+
+class JournalPage(JournalFilters):
+    limit: int = Field(default=100, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)
 
 
 class CancelAllRequestModel(BaseModel):
@@ -242,6 +263,7 @@ class ExchangeAppState:
         self.sim_task: asyncio.Task[None] | None = None
         self.cached_grid_report: dict[str, Any] | None = None
         self.latency_tracker = EndToEndLatencyTracker(window_size=4096)
+        self.journal: JournalSession | None = None
 
     @property
     def arena(self) -> MultiAgentExchangeArena | HistoricalReplayArena:
@@ -477,6 +499,7 @@ async def _background_market_loop() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state.market_changed = asyncio.Event()
+    start_journal("启动实验")
     market_task = asyncio.create_task(_background_market_loop())
     state.sim_task = market_task
     game_task = asyncio.create_task(game_runtime.run())
@@ -486,6 +509,7 @@ async def lifespan(app: FastAPI):
         market_task.cancel()
         game_task.cancel()
         await asyncio.gather(market_task, game_task, return_exceptions=True)
+        finish_journal("程序正常关闭")
 
 
 app = FastAPI(
@@ -500,7 +524,115 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 @app.get("/")
 async def index_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "home.html")
+
+
+@app.get("/terminal")
+async def terminal_page() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
+
+
+def journal_store() -> TradeJournalStore:
+    return TradeJournalStore(DATA_DIR / "journal" / "trade_journal.sqlite3")
+
+
+def finish_journal(reason: str, final: dict | None = None) -> None:
+    if state.journal is None:
+        return
+    arena = state.demo_arena
+    arena.hub.ingest_from_exchange(emit_snapshots=False)
+    state.journal.store.finish(state.journal.session_id, reason, final or arena_configuration(arena))
+    arena.hub.journal = arena.live_manager.journal = arena.live_iso_adapter.journal = None
+    state.journal = None
+
+
+def start_journal(label: str) -> None:
+    arena = state.demo_arena
+    arena.hub.ingest_from_exchange(emit_snapshots=False)
+    store = journal_store()
+    initial = arena_configuration(arena)
+    initial.update(sim_speed=state.sim_speed, poisson_mode=state.poisson_mode)
+    sid = store.start(label, initial)
+    journal = JournalSession(store, sid, arena.exchange)
+    # Orders that predate this experiment contribute only their remaining quantity.
+    for account in initial["accounts"]:
+        for order in arena.exchange.list_open_orders(account_id=account["account_id"], limit=1_000_000):
+            rec = arena.live_manager.order_records.get(order["order_id"])
+            inherited = {
+                "order_id": order["order_id"], "account_id": order["account_id"], "symbol": order["symbol"],
+                "side": order["side"], "order_type": rec.order_type if rec else "UNKNOWN",
+                "tif": rec.tif if rec else "UNKNOWN", "price_tick": order["price_tick"], "qty": order["open_qty"],
+                "source_type": rec.source_type if rec else "UNKNOWN",
+                "source_label": rec.source_label if rec else "接续订单（原来源信息不可用）",
+                "strategy_id": rec.strategy_id if rec else None,
+            }
+            journal.record_order(inherited, 1, time.time_ns(), carried=True)
+    arena.hub.journal = arena.live_manager.journal = arena.live_iso_adapter.journal = journal
+    state.journal = journal
+
+
+@app.get("/journal")
+async def journal_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "journal.html")
+
+
+@app.get("/api/journal/sessions")
+async def journal_sessions() -> dict:
+    return {"sessions": journal_store().list_sessions(),
+            "current_session_id": state.journal.session_id if state.journal else None,
+            "recording": state.replay is None and state.journal is not None}
+
+
+@app.post("/api/journal/sessions")
+async def new_journal_session(req: JournalStartModel) -> dict:
+    if state.replay is not None:
+        raise HTTPException(status_code=409, detail="请先返回合成盘，再开始新的记录实验")
+    finish_journal("用户开始下一次实验")
+    start_journal(req.label.strip())
+    return {"session_id": state.journal.session_id}
+
+
+def journal_review(session_id: str, query: JournalFilters, *, limit: int | None = None, offset: int = 0) -> dict:
+    filters = query.model_dump(exclude_none=True, exclude={"limit", "offset"})
+    if filters.get("start_ns", 0) > filters.get("end_ns", 2**63 - 1):
+        raise HTTPException(status_code=422, detail="开始时间不能晚于结束时间")
+    try:
+        return journal_store().review(session_id, filters, limit=limit, offset=offset)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/api/journal/sessions/{session_id}")
+async def get_journal_review(session_id: str, query: Annotated[JournalPage, Depends()]) -> dict:
+    return journal_review(session_id, query, limit=query.limit, offset=query.offset)
+
+
+@app.get("/api/journal/sessions/{session_id}/events.csv")
+async def export_journal_csv(session_id: str, query: Annotated[JournalFilters, Depends()]) -> Response:
+    report = journal_review(session_id, query)
+    return Response(event_csv(report), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="simex-trades.csv"'})
+
+
+@app.get("/api/journal/sessions/{session_id}/report.html")
+async def export_journal_report(session_id: str, query: Annotated[JournalFilters, Depends()]) -> HTMLResponse:
+    report = journal_review(session_id, query)
+    return HTMLResponse(report_html(report),
+                        headers={"Content-Disposition": 'attachment; filename="simex-review.html"'})
+
+
+@app.get("/api/journal/sessions/{session_id}/bill.html")
+async def journal_bill_html(session_id: str, query: Annotated[JournalFilters, Depends()], download: bool = False) -> HTMLResponse:
+    report = journal_review(session_id, query.model_copy(update={"event_type": "FILL"}))
+    headers = {"Content-Disposition": 'attachment; filename="simex-statement.html"'} if download else {}
+    return HTMLResponse(statement_html(report), headers=headers)
+
+
+@app.get("/api/journal/sessions/{session_id}/bill.csv")
+async def journal_bill_csv(session_id: str, query: Annotated[JournalFilters, Depends()]) -> Response:
+    report = journal_review(session_id, query.model_copy(update={"event_type": "FILL"}))
+    return Response(statement_csv(report), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="simex-statement.csv"'})
 
 
 @app.get("/api/preferences/theme")
@@ -901,6 +1033,8 @@ async def create_live_strategy(req: LiveStrategyCreateModel) -> dict[str, Any]:
 
     # Run an immediate step so grid/TWAP orders appear on book instantaneously!
     state.arena.live_manager.step_all(state.arena, state.order_time_ns())
+    state.arena.hub.ingest_from_exchange(emit_snapshots=False)
+    state.arena.live_manager.ingest_hub_trades(state.arena)
     state.arena.hub.publish_snapshots([req.symbol])
     return {
         "created": inst.strategy_id,
@@ -943,6 +1077,8 @@ async def control_live_strategy(strategy_id: str, req: LiveStrategyActionModel) 
         lm.cancel_strategy_orders(state.arena, inst, now_ns)
         lm.strategies.pop(strategy_id, None)
 
+    if lm.journal is not None:
+        lm.journal.record_strategy(inst, req.action)
     state.arena.hub.ingest_from_exchange(emit_snapshots=True)
     lm.ingest_hub_trades(state.arena)
     return lm.dashboard_payload(state.arena, symbol_filter=sym)
@@ -969,6 +1105,8 @@ async def update_bot_settings(req: BotSettingsModel) -> dict:
     state.arena.configure_bots(BotSettings(
         req.quote_levels, req.quote_qty, req.shock_qty, req.fixed_quote_qty,
     ))
+    if state.replay is None and state.journal is not None:
+        state.journal.store.note(state.journal.session_id, "CONFIG", req.model_dump())
     return state.status()
 
 
@@ -993,6 +1131,8 @@ async def get_sim_speed() -> dict[str, Any]:
 async def set_sim_speed(req: SimSpeedRequestModel) -> dict[str, Any]:
     state.sim_speed = float(req.speed_multiplier)
     state.poisson_mode = bool(req.poisson_mode)
+    if state.replay is None and state.journal is not None:
+        state.journal.store.note(state.journal.session_id, "CONFIG", req.model_dump())
     return state.demo_arena.flow_scheduler.telemetry(state.sim_speed, state.poisson_mode)
 
 
@@ -1135,13 +1275,17 @@ async def save_snapshot(req: SnapshotSaveModel) -> dict[str, Any]:
 
 @app.post("/api/snapshots/load")
 async def load_snapshot(req: SnapshotLoadModel) -> dict[str, Any]:
+    state.demo_arena.hub.ingest_from_exchange(emit_snapshots=False)
+    previous_configuration = arena_configuration(state.demo_arena)
     try:
         arena, restored = snapshot_store().restore_terminal(state.demo_arena, req.snapshot_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    finish_journal("恢复盘口快照", previous_configuration)
     state.demo_arena = arena
+    start_journal("快照恢复后的实验")
     arena.live_manager._hub_frame_cursors.clear()
     state.switch_replay(None)
     return {
