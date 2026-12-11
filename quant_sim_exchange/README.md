@@ -10,6 +10,12 @@ SIMEX 是一个本地运行的证券交易仿真平台，用于验证撮合、�
 
 ## 功能入口
 
+首页点击「登录 / 注册」创建本地账号。主交易终端、回测、复盘和游戏需登录后进入。同一应用实例一次使用一个账号，切换账号会退出原登录；每个账号拥有独立的模拟市场、交易账户、策略、行情缓存、快照与复盘数据库。
+
+主模拟盘在操作成功后、每 30 秒及正常关闭时自动保存。再次登录或重启后恢复资金、持仓、挂单、订单历史、策略参数与执行进度，市场默认暂停，点击继续后再推进交易。登录会话有效期为 7 天，可主动退出。自动存档不包含历史回放进度和游戏会话进度；游戏在切换账号后重新开始。
+
+账号信息保存在 `data/accounts.sqlite3`，密码使用加盐 scrypt 散列，登录凭据只保存散列。个人文件位于 `data/profiles/<用户编号>/`；桌面版仍以 `%LOCALAPPDATA%\\SIMEX\\data` 为根目录。已有无账号数据保留在原目录，不会自动归入新账号。新账号使用原主终端的初始模拟资金与持仓规则。
+
 | 模式 | 功能 |
 | --- | --- |
 | [首页](http://127.0.0.1:8765/) | 项目封面，以及模拟交易、策略回测、交易复盘和游戏的统一入口 |
@@ -95,6 +101,19 @@ $env:SIMEX_REPLAY_STRATEGY_PARAMS = '{"symbol":"000001.SZ","fast_window":6,"slow
 ```
 
 重启后，可在历史回放挂载该策略，也可在历史区间或冲击对比中选择「本地 Python」。独立运行策略可使用 [同步与异步 SDK](src/sdk/client.py)，参考 [外部策略示例](examples/sdk_live_strategy_demo.py)。
+
+外部策略同样需要登录。先在网页注册账号，再在 Python 中调用 `client.login(username, password)`；异步客户端使用 `await client.login(username, password)`，行情连接会携带同一登录会话。示例程序可用 `python examples/sdk_live_strategy_demo.py --username your_name` 启动，密码由终端隐藏输入。`--base-url` 可指定实际服务地址。退出会话会使该会话的交易访问失效。
+
+```python
+from getpass import getpass
+from src.sdk import SimExchangeClient
+
+with SimExchangeClient("http://127.0.0.1:8765") as client:
+    client.login("your_name", getpass("Password: "))
+    print(client.get_account())
+```
+
+新增账号接口：`POST /api/auth/register`、`POST /api/auth/login`、`GET /api/auth/me` 和 `POST /api/auth/logout`。注册和登录使用 JSON 字段 `username` 与 `password`。用户名为 3–32 位字母、数字、中文、下划线、点或短横线，密码为 8–128 位；浏览器使用 HttpOnly、SameSite=Strict 会话 Cookie。行情 WebSocket 也要求登录。接口保持只监听本机。
 
 ## 交易记录与复盘
 

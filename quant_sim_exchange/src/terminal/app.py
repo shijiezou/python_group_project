@@ -13,10 +13,12 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 import time
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
 from anyio import CancelScope
-from fastapi import Body, Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi import Body, Depends, FastAPI, HTTPException, WebSocket, WebSocketDisconnect, WebSocketException
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from starlette.requests import HTTPConnection, Request
 from fastapi.staticfiles import StaticFiles
 import numpy as np
 import pyarrow as pa
@@ -50,12 +52,16 @@ from src.market_data.hub import KLINE_SECONDS
 from src.storage.data_paths import data_directory
 from src.storage.parquet_store import ParquetTickStore
 from src.storage.snapshot_store import ExchangeSnapshotStore
+from src.storage.terminal_state import capture_terminal_state, restore_terminal_state
+from src.storage.users import COOKIE_NAME, SESSION_SECONDS, UserStore
 from src.storage.trade_journal import JournalSession, TradeJournalStore, arena_configuration, event_csv, report_html
 from src.strategies.live_manager import STRATEGY_TEMPLATES
 from src.game.router import game_runtime, router as kurumi_game_router
 from src.terminal.history_chart import chart_history_store, router as history_chart_router
 
 DATA_DIR = data_directory()
+AUTH_ROOT = DATA_DIR
+AUTOSAVE_INTERVAL_SECONDS = 30
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 logger = logging.getLogger(__name__)
 
@@ -74,6 +80,11 @@ class OrderRequestModel(BaseModel):
     stp_mode: str = Field(default="CANCEL_OLDEST", pattern="^(NONE|CANCEL_OLDEST|CANCEL_NEWEST|CANCEL_BOTH)$")
     take_profit_price: float | None = Field(default=None, gt=0.0)
     stop_loss_price: float | None = Field(default=None, gt=0.0)
+
+
+class CredentialsModel(BaseModel):
+    username: str = Field(min_length=3, max_length=32, pattern=r"^[\w.-]+$")
+    password: str = Field(min_length=8, max_length=128)
 
 
 class JournalStartModel(BaseModel):
@@ -245,11 +256,12 @@ def _arrow_row_count(arrow_path: Path) -> int:
 
 
 class ExchangeAppState:
-    def __init__(self) -> None:
+    def __init__(self, *, warmup_steps: int | None = None) -> None:
         symbols = market_universe(bundled_history_path())
         expanded = len(symbols) > len(DEFAULT_SYMBOLS)
         self.demo_arena = MultiAgentExchangeArena(
-            seed=20261206, symbols=symbols, broad_market=expanded, warmup_steps=12 if expanded else 60,
+            seed=20261206, symbols=symbols, broad_market=expanded,
+            warmup_steps=warmup_steps if warmup_steps is not None else (12 if expanded else 60),
         )
         self.replay: HistoricalReplayArena | None = None
         self.replay_running = False
@@ -264,6 +276,8 @@ class ExchangeAppState:
         self.cached_grid_report: dict[str, Any] | None = None
         self.latency_tracker = EndToEndLatencyTracker(window_size=4096)
         self.journal: JournalSession | None = None
+        self.user: dict | None = None
+        self.autosaved_at: float | None = None
 
     @property
     def arena(self) -> MultiAgentExchangeArena | HistoricalReplayArena:
@@ -463,6 +477,71 @@ class ExchangeAppState:
 state = ExchangeAppState()
 
 
+def user_store() -> UserStore:
+    return UserStore(AUTH_ROOT / "accounts.sqlite3")
+
+
+def require_user(connection: HTTPConnection) -> dict | None:
+    path = connection.url.path
+    if path in {"/", "/login", "/api/auth/login", "/api/auth/register"}:
+        return None
+    user = user_store().session(connection.cookies.get(COOKIE_NAME))
+    if user is None or state.user is None or user["user_id"] != state.user["user_id"]:
+        if connection.scope["type"] == "websocket":
+            raise WebSocketException(code=1008, reason="请先登录")
+        if path in {"/terminal", "/journal", "/game"}:
+            raise HTTPException(status_code=303, headers={"Location": f"/login?next={quote(path, safe='')}"})
+        raise HTTPException(status_code=401, detail="请先登录")
+    return user
+
+
+def autosave() -> None:
+    if state.user is None:
+        return
+    state.demo_arena.hub.ingest_from_exchange(emit_snapshots=False)
+    snapshot_store().save_arena_snapshot(state.demo_arena, "自动存档", snapshot_id="__autosave__",
+                                         runtime_state=capture_terminal_state(state))
+    state.autosaved_at = time.time()
+
+
+def activate_profile(user: dict) -> None:
+    global state, DATA_DIR
+    if state.user is not None and state.user["user_id"] == user["user_id"]:
+        return
+    autosave()
+    finish_journal("切换账号")
+    state.bump_market_epoch()
+    game_runtime.notify_market_epoch()
+    game_runtime._director = None
+    DATA_DIR = AUTH_ROOT / "profiles" / user["user_id"]
+    saved = DATA_DIR / "snapshots" / "arena_snapshots.sqlite3"
+    store = ExchangeSnapshotStore(saved)
+    try:
+        store._read("__autosave__")
+        has_save = True
+    except KeyError:
+        has_save = False
+    state = ExchangeAppState(warmup_steps=0 if has_save else None)
+    state.user = user
+    state.sim_running = False
+    if has_save:
+        state.demo_arena, restored = store.restore_terminal(state.demo_arena, "__autosave__")
+        restore_terminal_state(state, restored["runtime_state"])
+    from src.game import router as game_router_module
+    game_router_module.DATA_DIR = DATA_DIR
+    start_journal("恢复实验" if has_save else "首次实验")
+    autosave()
+
+
+async def _autosave_loop() -> None:
+    while True:
+        await asyncio.sleep(AUTOSAVE_INTERVAL_SECONDS)
+        try:
+            autosave()
+        except Exception:
+            logger.exception("Automatic checkpoint failed")
+
+
 async def _background_market_loop() -> None:
     while True:
         sleep_sec = 0.25
@@ -499,16 +578,25 @@ async def _background_market_loop() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state.market_changed = asyncio.Event()
-    start_journal("启动实验")
+    user = user_store().active_user()
+    if user is not None:
+        # Startup always loads the committed checkpoint rather than reusing in-memory state.
+        state.user = None
+        activate_profile(user)
+    else:
+        start_journal("启动实验")
     market_task = asyncio.create_task(_background_market_loop())
     state.sim_task = market_task
     game_task = asyncio.create_task(game_runtime.run())
+    save_task = asyncio.create_task(_autosave_loop())
     try:
         yield
     finally:
         market_task.cancel()
         game_task.cancel()
-        await asyncio.gather(market_task, game_task, return_exceptions=True)
+        save_task.cancel()
+        await asyncio.gather(market_task, game_task, save_task, return_exceptions=True)
+        autosave()
         finish_journal("程序正常关闭")
 
 
@@ -516,7 +604,18 @@ app = FastAPI(
     title="Low-Latency Simulated Stock Exchange & Distributed Backtest Terminal",
     version="2.0.0",
     lifespan=lifespan,
+    dependencies=[Depends(require_user)],
 )
+
+
+@app.middleware("http")
+async def checkpoint_after_write(request: Request, call_next):
+    response = await call_next(request)
+    trading_paths = ("/api/order", "/api/cancel", "/api/live_strategies", "/api/bots/settings",
+                     "/api/shock", "/api/sim/", "/api/snapshots/load")
+    if request.method in {"POST", "PUT", "DELETE"} and response.status_code < 400 and request.url.path.startswith(trading_paths):
+        autosave()
+    return response
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -530,6 +629,60 @@ async def index_page() -> FileResponse:
 @app.get("/terminal")
 async def terminal_page() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/login")
+async def login_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "login.html")
+
+
+def login_response(user: dict) -> Response:
+    from fastapi.responses import JSONResponse
+    activate_profile(user)
+    token = user_store().login(user)
+    response = JSONResponse({"user": user})
+    response.set_cookie(COOKIE_NAME, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict")
+    return response
+
+
+@app.post("/api/auth/register")
+async def register_user(req: CredentialsModel) -> Response:
+    try:
+        user = user_store().register(req.username, req.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return login_response(user)
+
+
+@app.post("/api/auth/login")
+async def login_user(req: CredentialsModel) -> Response:
+    try:
+        user = user_store().authenticate(req.username, req.password)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    return login_response(user)
+
+
+@app.get("/api/auth/me")
+async def current_user() -> dict:
+    return {"user": state.user, "autosaved_at": state.autosaved_at}
+
+
+@app.post("/api/auth/logout")
+async def logout_user() -> Response:
+    autosave()
+    finish_journal("退出登录")
+    state.sim_running = False
+    state.replay_running = False
+    state.bump_market_epoch()
+    game_runtime.notify_market_epoch()
+    if game_runtime._director is not None:
+        game_runtime._director.sim_running = False
+    user_store().logout()
+    state.user = None
+    response = Response(status_code=204)
+    response.delete_cookie(COOKIE_NAME)
+    return response
 
 
 def journal_store() -> TradeJournalStore:
@@ -1269,7 +1422,7 @@ async def list_snapshots() -> dict[str, Any]:
 async def save_snapshot(req: SnapshotSaveModel) -> dict[str, Any]:
     if state.replay is not None:
         raise HTTPException(status_code=409, detail="历史回放模式下不支持保存主仿真场快照，请先退出回放")
-    meta = snapshot_store().save_arena_snapshot(state.demo_arena, req.label)
+    meta = snapshot_store().save_arena_snapshot(state.demo_arena, req.label, runtime_state=capture_terminal_state(state))
     return {"saved": meta, "snapshots": await asyncio.to_thread(snapshot_store().list_snapshots)}
 
 
@@ -1285,6 +1438,11 @@ async def load_snapshot(req: SnapshotLoadModel) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finish_journal("恢复盘口快照", previous_configuration)
     state.demo_arena = arena
+    if restored["runtime_state"] is not None:
+        restore_terminal_state(state, restored.pop("runtime_state"))
+    else:
+        arena.live_manager.reset_for_new_arena()
+        state.sim_running = False
     start_journal("快照恢复后的实验")
     arena.live_manager._hub_frame_cursors.clear()
     state.switch_replay(None)

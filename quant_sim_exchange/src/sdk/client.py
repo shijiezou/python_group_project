@@ -160,6 +160,12 @@ class SimExchangeClient:
     def get_symbols(self) -> dict[str, Any]:
         return self._check(self._http.get("/api/symbols"))
 
+    def login(self, username: str, password: str) -> dict[str, Any]:
+        return self._check(self._http.post("/api/auth/login", json={"username": username, "password": password}))
+
+    def logout(self) -> None:
+        self._http.post("/api/auth/logout").raise_for_status()
+
     def get_snapshot(self, symbol: str = "000001.SZ") -> dict[str, Any]:
         return self._check(self._http.get(f"/api/snapshot/{symbol}"))
 
@@ -288,6 +294,14 @@ class AsyncSimExchangeClient:
         if self._owns_http:
             await self._http.aclose()
 
+    async def login(self, username: str, password: str) -> dict[str, Any]:
+        response = await self._http.post("/api/auth/login", json={"username": username, "password": password})
+        response.raise_for_status()
+        return response.json()
+
+    def _websocket_headers(self) -> dict[str, str]:
+        return {"Cookie": "; ".join(f"{cookie.name}={cookie.value}" for cookie in self._http.cookies.jar)}
+
     async def __aenter__(self) -> AsyncSimExchangeClient:
         return self
 
@@ -351,7 +365,7 @@ class AsyncSimExchangeClient:
         expected_next_seq: int | None = None
         received = 0
 
-        async with websockets.connect(url, ping_interval=20) as ws:
+        async with websockets.connect(url, ping_interval=20, additional_headers=self._websocket_headers()) as ws:
             while max_frames is None or received < max_frames:
                 raw = await ws.recv()
                 frame = json.loads(raw)
@@ -400,7 +414,7 @@ class AsyncSimExchangeClient:
         latencies_us: list[float] = []
         created_oids: list[int] = []
 
-        async with websockets.connect(ws_url, ping_interval=None) as ws:
+        async with websockets.connect(ws_url, ping_interval=None, additional_headers=self._websocket_headers()) as ws:
             # Drain initial baseline snapshot
             _ = json.loads(await ws.recv())
 

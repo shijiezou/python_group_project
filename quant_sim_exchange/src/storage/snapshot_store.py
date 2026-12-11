@@ -46,6 +46,7 @@ class ExchangeSnapshotStore:
         arena: Any,
         label: str = "手动盘口快照",
         snapshot_id: str | None = None,
+        runtime_state: dict | None = None,
     ) -> dict[str, Any]:
         now = time.time()
         sid = snapshot_id or f"snap_{int(now * 1000)}"
@@ -87,6 +88,7 @@ class ExchangeSnapshotStore:
         mm_oids = [list(mm.active_oids) for mm in getattr(arena, "mm_bots", [])]
 
         envelope = {
+            "runtime_state": runtime_state,
             "version": 1,
             "snapshot_id": sid,
             "label": label,
@@ -140,7 +142,7 @@ class ExchangeSnapshotStore:
             rows = con.execute(
                 """
                 SELECT snapshot_id, label, created_at, total_trades, active_orders, fee_revenue_micro, length(compressed_blob)
-                FROM exchange_snapshots
+                FROM exchange_snapshots WHERE snapshot_id != '__autosave__'
                 ORDER BY created_at DESC
                 LIMIT 50
                 """
@@ -260,6 +262,7 @@ class ExchangeSnapshotStore:
             "label": label,
             "created_at": created_at,
             "audit": audit,
+            "runtime_state": envelope.get("runtime_state"),
         }
 
     def delete_snapshot(self, snapshot_id: str) -> bool:
