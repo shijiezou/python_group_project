@@ -623,14 +623,16 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div class="brand">
+      <a class="brand" href="/" aria-label="SIMEX 首页" style="color:inherit; text-decoration:none;">
         <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
         <strong>SIMEX</strong>
         <span class="brand-name">模拟交易所</span>
-      </div>
+      </a>
       <nav class="nav-group" aria-label="工作区">
+        <a href="/" class="nav-btn" style="text-decoration:none;">首页</a>
         <button type="button" id="navLiveBtn" class="nav-btn active" aria-current="page" onclick="switchView('live')">模拟交易</button>
         <button type="button" id="navBtBtn" class="nav-btn" onclick="switchView('backtest')">策略回测</button>
+        <a href="/journal" class="nav-btn" style="text-decoration:none;">交易复盘</a>
         <a id="kurumiNav" href="/game" class="nav-btn" style="text-decoration:none; display:inline-flex; align-items:center;">久留美模拟器</a>
       </nav>
       <div class="top-tools">
@@ -4939,7 +4941,10 @@
     }
 
     if (gameChartMode) bindGameWatchChart();
-    else bootstrap();
+    else {
+      bootstrap();
+      if (location.hash === "#backtest") switchView("backtest");
+    }
   </script>
 </body>
 </html>

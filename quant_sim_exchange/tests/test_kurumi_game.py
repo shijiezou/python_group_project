@@ -418,11 +418,11 @@ def test_fastapi_kurumi_routes_report_and_ws_game_stream(tmp_path: Path) -> None
             page = client.get("/game")
             assert page.status_code == 200
             assert "久留美模拟器" in page.text
-            assert 'src="/?view=kurumi-chart"' in page.text
+            assert 'src="/terminal?view=kurumi-chart"' in page.text
             portrait = client.get("/game/portrait.png")
             assert portrait.status_code == 200
             assert portrait.content.startswith(b"\x89PNG\r\n\x1a\n")
-            chart = client.get("/?view=kurumi-chart")
+            chart = client.get("/terminal?view=kurumi-chart")
             assert chart.status_code == 200
             assert all(f'data-interval="{period}"' in chart.text for period in ("1s", "1m", "5m", "15m", "30m", "1h", "1d"))
 

@@ -167,6 +167,10 @@ def test_module6_checkpoint_resume_and_parallel_speedup(tmp_path: Path) -> None:
 def test_module7_and_8_fastapi_rest_and_websocket_endpoints() -> None:
     """Verify full REST & WebSocket terminal API, A-share 5-level shock, and zero-drift audit."""
     with TestClient(app) as client:
+        home = client.get("/")
+        assert home.status_code == 200 and 'id="workspaces"' in home.text
+        trading = client.get("/terminal")
+        assert trading.status_code == 200 and 'id="navLiveBtn"' in trading.text
         r_sym = client.get("/api/symbols")
         assert r_sym.status_code == 200
         result = r_sym.json()

@@ -15,7 +15,7 @@ Powers interactive strategy trading directly inside the Live Simulated Trading T
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 import time
 from typing import Any
 
@@ -199,6 +199,7 @@ class LiveStrategyManager:
         self.kline_marks: dict[str, deque[dict[str, Any]]] = {}
         self.account_cost_trackers: dict[tuple[int, str], PositionCostTracker] = {}
         self._hub_frame_cursors: dict[str, int] = {}
+        self.journal = None
 
     def reset_for_new_arena(self) -> None:
         self.strategies.clear()
@@ -277,6 +278,8 @@ class LiveStrategyManager:
             params=p,
         )
         self.strategies[sid] = inst
+        if self.journal is not None:
+            self.journal.record_strategy(inst)
         return inst
 
     def register_order(
@@ -318,6 +321,8 @@ class LiveStrategyManager:
             created_ts_sec=max(1, int(ts_ns // 1_000_000_000)),
         )
         self.order_records[order_id] = rec
+        if self.journal is not None:
+            self.journal.record_order(asdict(rec), status_code, ts_ns)
         self.order_history_ids.appendleft(order_id)
         if strat is not None:
             self.oid_to_strategy[order_id] = strat.strategy_id

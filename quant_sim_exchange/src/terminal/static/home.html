@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="SIMEX 本地模拟证券交易平台：模拟交易、策略回测、交易复盘与久留美交易模拟器。">
+  <title>SIMEX · 模拟交易所</title>
+  <link rel="stylesheet" href="/static/home.css">
+  <link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/theme.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#workspaces">跳转到功能入口</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/" aria-label="SIMEX 首页"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><strong>SIMEX</strong><span class="brand-caption">模拟交易所</span></a>
+      <nav aria-label="主导航"><a href="/" aria-current="page">首页</a><a href="/terminal">模拟交易</a><a href="/terminal#backtest">策略回测</a><a href="/journal">交易复盘</a><a href="/game">久留美模拟器</a></nav>
+      <select id="simexTheme" class="theme-picker" aria-label="界面主题"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select>
+    </div>
+  </header>
+  <main>
+    <section class="hero" aria-labelledby="heroTitle">
+      <div class="hero-copy">
+        <h1 id="heroTitle">模拟交易，<br><span>验证你的策略。</span></h1>
+        <div class="hero-actions"><a class="primary-button" href="/terminal">进入模拟交易 <span aria-hidden="true">↗</span></a><a class="secondary-button" href="#workspaces">探索全部功能 <span aria-hidden="true">↓</span></a></div>
+      </div>
+      <div class="market-art" role="img" aria-label="模拟交易示意图：买卖委托形成盘口，撮合后产生成交与资金记录。图中曲线和数字不是实时行情。">
+        <div class="art-glow"></div>
+        <div class="chart-card">
+          <div class="chart-heading"><span class="chart-logo">S / X</span><div><strong>模拟行情</strong></div><span class="illustration-label">市场示意</span></div>
+          <div class="chart-price"><span>SIMEX</span></div>
+          <svg class="price-chart" viewBox="0 0 500 210" fill="none" aria-hidden="true">
+            <defs><linearGradient id="area" x1="250" y1="0" x2="250" y2="210" gradientUnits="userSpaceOnUse"><stop stop-color="#a6aaf2" stop-opacity=".2"/><stop offset="1" stop-color="#a6aaf2" stop-opacity="0"/></linearGradient></defs>
+            <g class="chart-grid"><path d="M0 40H500M0 95H500M0 150H500M0 205H500"/><path d="M50 0V210M150 0V210M250 0V210M350 0V210M450 0V210"/></g>
+            <path d="M0 175L22 169L43 179L65 150L88 157L110 136L132 146L154 122L176 133L198 105L220 111L242 87L264 107L286 98L308 115L330 76L352 88L374 56L396 63L418 34L440 48L462 23L484 34L500 17V210H0Z" fill="url(#area)"/>
+            <path d="M0 175L22 169L43 179L65 150L88 157L110 136L132 146L154 122L176 133L198 105L220 111L242 87L264 107L286 98L308 115L330 76L352 88L374 56L396 63L418 34L440 48L462 23L484 34L500 17" stroke="#a6aaf2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <g stroke="#69c9a0" fill="#69c9a0"><path d="M65 142V176M110 124V155M198 90V125M242 68V104M330 60V99M374 42V78M418 19V58M462 9V43"/><path d="M61 151H69V164H61ZM106 134H114V148H106ZM194 103H202V117H194ZM238 80H246V96H238ZM326 73H334V88H326ZM370 53H378V69H370ZM414 31H422V46H414ZM458 21H466V34H458Z" stroke="none"/></g>
+            <g stroke="#d893a5" fill="#d893a5"><path d="M88 143V170M154 112V146M286 88V119M352 74V102M440 35V63"/><path d="M84 151H92V163H84ZM150 121H158V137H150ZM282 96H290V109H282ZM348 82H356V94H348ZM436 44H444V56H436Z" stroke="none"/></g>
+            <g fill="#a6aaf2" opacity=".16"><path d="M25 198H33V210H25ZM55 190H63V210H55ZM85 196H93V210H85ZM115 183H123V210H115ZM145 189H153V210H145ZM175 174H183V210H175ZM205 182H213V210H205ZM235 166H243V210H235ZM265 176H273V210H265ZM295 185H303V210H295ZM325 161H333V210H325ZM355 173H363V210H355ZM385 155H393V210H385ZM415 162H423V210H415ZM445 149H453V210H445ZM475 158H483V210H475Z"/></g>
+          </svg>
+        </div>
+        <div class="book-card"><div class="mini-heading"><span class="status-light"></span>买卖盘口</div><div class="book-row"><span>卖出委托</span><div><i style="width:77%"></i></div><span>ASK</span></div><div class="book-row"><span>等待撮合</span><div><i style="width:48%"></i></div><span>···</span></div><div class="book-row buy"><span>买入委托</span><div><i style="width:88%"></i></div><span>BID</span></div></div>
+      </div>
+    </section>
+    <section id="workspaces" class="workspaces" aria-labelledby="workspaceTitle">
+      <div class="section-heading"><h2 id="workspaceTitle">功能入口</h2></div>
+      <div class="workspace-grid">
+        <a class="workspace-card trade" href="/terminal"><div class="card-top"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M6 4V24M14 2V22M22 6V26"/><path d="M3 9H9V18H3ZM11 5H17V14H11ZM19 12H25V21H19Z"/></svg></div><h3>模拟交易</h3><span class="card-link" aria-hidden="true">↗</span></a>
+        <a class="workspace-card backtest" href="/terminal#backtest"><div class="card-top"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M4 4V24H25M7 19L12 12L17 15L24 6"/><path d="M19 6H24V11"/></svg></div><h3>策略回测</h3><span class="card-link" aria-hidden="true">↗</span></a>
+        <a class="workspace-card journal" href="/journal"><div class="card-top"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M7 3H18L23 8V25H5V3H7ZM17 3V9H23M9 13H19M9 18H19M9 22H15"/></svg></div><h3>交易复盘</h3><span class="card-link" aria-hidden="true">↗</span></a>
+        <a class="workspace-card game" href="/game"><div class="card-top"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><path d="M9 7H19C22 7 23 9 24 13L26 22C26 25 23 25 21 23L17 19H11L7 23C5 25 2 25 2 22L4 13C5 9 6 7 9 7ZM8 11V17M5 14H11M18 12H18.1M21 15H21.1M11 7L12 3H16L17 7"/></svg></div><h3>久留美模拟器</h3><span class="card-link" aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
