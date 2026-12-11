@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import argparse
+from getpass import getpass
 from pathlib import Path
 import sys
 
@@ -14,8 +16,9 @@ from src.sdk import AsyncSimExchangeClient, SimExchangeClient
 from src.strategies.builtin_strategies import PassiveSpreadMakerStrategy
 
 
-async def main(base_url: str = "http://127.0.0.1:8765") -> None:
+async def main(base_url: str, username: str, password: str) -> None:
     with SimExchangeClient(base_url=base_url) as sync_client:
+        sync_client.login(username, password)
         syms = sync_client.get_symbols()["symbols"]
         print(f"[SDK] Connected to Exchange ({len(syms)} symbols registered).")
 
@@ -27,6 +30,7 @@ async def main(base_url: str = "http://127.0.0.1:8765") -> None:
 
     # 2. Measure End-to-End HTTP -> Matching -> WebSocket Push Latency!
     async with AsyncSimExchangeClient(base_url=base_url) as async_client:
+        await async_client.login(username, password)
         bench = await async_client.benchmark_e2e_ws_latency(symbol="000001.SZ", n_orders=30)
         print(
             f"[SDK] E2E Order->WS Latency ({bench['samples']} orders): "
@@ -35,4 +39,8 @@ async def main(base_url: str = "http://127.0.0.1:8765") -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(description="Run a strategy against your SIMEX profile")
+    parser.add_argument("--base-url", default="http://127.0.0.1:8765")
+    parser.add_argument("--username", required=True)
+    args = parser.parse_args()
+    asyncio.run(main(args.base_url, args.username, getpass("SIMEX password: ")))

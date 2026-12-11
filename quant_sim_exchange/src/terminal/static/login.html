@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>登录 · SIMEX</title>
+  <link rel="stylesheet" href="/static/journal.css"><link rel="stylesheet" href="/static/theme.css">
+  <script src="/static/theme.js" defer></script><script src="/static/login.js" defer></script>
+  <style>
+    [hidden]{display:none!important}
+    body{min-height:100vh;display:grid;place-items:center;padding:24px}.login-shell{width:min(100%,400px)}
+    .login-shell>.brand{display:block;margin-bottom:28px}.login-card{padding:30px}.login-card h1{font-size:25px;margin:0 0 24px}
+    .login-tabs{display:flex;gap:4px;margin-bottom:24px;border-bottom:1px solid var(--line)}.login-tabs button{border:0;background:none;padding:8px 16px;border-radius:0}.login-tabs [aria-selected=true]{color:var(--accent);border-bottom:2px solid var(--accent)}
+    form{display:grid;gap:17px}form button{margin-top:5px}#authError{color:var(--chart-red);font-size:12px;min-height:0}#authError:empty{display:none}.login-theme{margin-top:20px;display:flex;justify-content:flex-end}
+  </style>
+</head>
+<body><div class="login-shell"><a class="brand" href="/">SIMEX <span>模拟交易所</span></a>
+  <section class="panel login-card"><div class="login-tabs" role="tablist" aria-label="账户操作"><button id="loginTab" role="tab" aria-selected="true" type="button">登录</button><button id="registerTab" role="tab" aria-selected="false" type="button">注册</button></div>
+  <h1 id="authTitle">登录账号</h1><form id="authForm">
+    <label>用户名<input id="username" name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[\w.\-\u4e00-\u9fff]{3,32}" title="3–32 位字母、数字、中文、下划线、点或短横线"></label>
+    <label>密码（至少 8 位）<input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+    <label id="confirmationLabel" hidden>确认密码<input id="confirmation" type="password" autocomplete="new-password" minlength="8" maxlength="128"></label>
+    <p id="authError" role="alert"></p><button id="authSubmit" class="primary" type="submit">登录</button>
+  </form></section><div class="login-theme"><select id="simexTheme" class="theme-picker" aria-label="界面主题"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select></div>
+</div></body></html>
