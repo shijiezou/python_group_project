@@ -559,6 +559,18 @@ cdef class FastClearingExchange:
             "asks": asks,
         }
 
+    def queue_ahead_qty(self, int64_t order_id):
+        """Shares still resting before this order in its own price-level FIFO."""
+        cdef int32_t slot = self._hash_get_nogil(order_id)
+        cdef int64_t ahead = 0
+        if slot == NULL_SLOT:
+            return None
+        slot = self.arena[slot].prev_slot
+        while slot != NULL_SLOT:
+            ahead += self.arena[slot].open_qty
+            slot = self.arena[slot].prev_slot
+        return ahead
+
     def list_open_orders(self, int32_t account_id = -1, int32_t sym_id = -1, int32_t limit = 200) -> list:
         """Return active resting orders filtered optionally by account_id and sym_id."""
         cdef list res = []
@@ -733,7 +745,8 @@ cdef class FastClearingExchange:
     cdef inline int _check_order_risk(self, SymbolBookState* bk, int32_t account_id,
                                       int32_t sym_id, int8_t side, int8_t order_type,
                                       int8_t tif, int64_t price_tick, int64_t qty,
-                                      OrderTerms* terms) noexcept nogil:
+                                      OrderTerms* terms, int64_t released = 0) noexcept nogil:
+        cdef int64_t unit_cost
         terms.price = price_tick
         terms.tif = tif
         terms.max_levels = 0
@@ -748,10 +761,11 @@ cdef class FastClearingExchange:
 
         terms.limit_idx = <int32_t>((terms.price - bk.lower_px) // bk.tick_step)
         if side == 1:
-            terms.cash_required = calc_worst_freeze_nogil(terms.price, qty, self.max_fee_ppm)
-            if self.cash_avail[account_id] < terms.cash_required:
+            unit_cost = calc_worst_freeze_nogil(terms.price, 1, self.max_fee_ppm)
+            if unit_cost <= 0 or qty > (self.cash_avail[account_id] + released) // unit_cost:
                 return STATUS_REJECTED_CASH
-        elif self.sec_avail[sym_id * self.max_accounts + account_id] < qty:
+            terms.cash_required = unit_cost * qty
+        elif self.sec_avail[sym_id * self.max_accounts + account_id] + released < qty:
             return STATUS_REJECTED_POS
         return 0
 
@@ -1161,6 +1175,45 @@ cdef class FastClearingExchange:
                 order_id, account_id, sym_id, side, order_type, tif, price_tick, qty, stp_mode, ts_ns
             )
         return rc
+
+    def replace_order(self, int64_t old_id, int64_t order_id, int64_t expected_open_qty,
+                      int32_t account_id, int32_t sym_id, int8_t side, int8_t order_type,
+                      int8_t tif, int64_t price_tick, int64_t qty, int8_t stp_mode, int64_t ts_ns):
+        """Validate against the current remainder, then cancel/re-enter without yielding."""
+        cdef int32_t slot = self._hash_get_nogil(old_id)
+        cdef OrderSlot* old
+        cdef OrderTerms terms
+        cdef FillEstimate estimate
+        cdef int risk
+        if slot == NULL_SLOT:
+            raise ValueError("原委托已成交或已撤销")
+        old = &self.arena[slot]
+        if (old.account_id != account_id or old.sym_id != sym_id or old.side != side
+                or old.open_qty != expected_open_qty):
+            raise ValueError("原单余量已变，请重新打开改单")
+        if price_tick == old.limit_px and qty == old.open_qty:
+            raise ValueError("请修改委托价或剩余数量")
+        if (order_id <= 0 or self._hash_get_nogil(order_id) != NULL_SLOT or qty <= 0
+                or tif != TIF_GTC or order_type not in (OTYPE_LIMIT, OTYPE_POST_ONLY)):
+            raise ValueError("改单参数无效")
+        risk = self._check_order_risk(&self.books[sym_id], account_id, sym_id, side, order_type,
+                                      tif, price_tick, qty, &terms,
+                                      old.frozen_cash if side == 1 else old.open_qty)
+        if risk == STATUS_REJECTED_CASH:
+            raise ValueError("可用资金不足")
+        if risk == STATUS_REJECTED_POS:
+            raise ValueError("可卖持仓不足")
+        if risk:
+            raise ValueError("价格超出涨跌停范围或不符合最小报价单位")
+        self._estimate_fills(&self.books[sym_id], account_id, side, order_type, &terms, qty,
+                             stp_mode, &estimate)
+        if estimate.cancel_reason == CX_POST_ONLY:
+            raise ValueError("仅挂单委托不能立即成交")
+        if estimate.cancel_reason:
+            raise ValueError("改单将触发自成交保护")
+        self._cancel_order_nogil(old_id, ts_ns)
+        return self._submit_order_nogil(order_id, account_id, sym_id, side, order_type, tif,
+                                        price_tick, qty, stp_mode, ts_ns)
 
     def cancel_order(self, int64_t order_id, int64_t ts_ns = 0) -> bool:
         cdef int32_t ok

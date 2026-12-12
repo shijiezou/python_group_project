@@ -48,6 +48,7 @@ def restore_terminal_state(state, data: dict) -> None:
     manager.reset_for_new_arena()
     saved = data["manager"]
     manager._seq_counter = saved["seq_counter"]
+    manager.order_records = {row["order_id"]: OrderRecord(**row) for row in saved["orders"]}
     for raw in saved["strategies"]:
         strategy = dict(raw)
         strategy["active_oids"] = set(strategy["active_oids"])
@@ -55,8 +56,17 @@ def restore_terminal_state(state, data: dict) -> None:
         strategy["pnl_sparkline"] = deque(strategy["pnl_sparkline"], maxlen=60)
         strategy["cost_tracker"] = PositionCostTracker(**strategy["cost_tracker"])
         instance = LiveStrategyInstance(**strategy)
+        if "entry_order_id" not in raw and instance.template == "tp_sl_guard":
+            # Older snapshots only encoded the linked order in the generated name.
+            prefix = "止盈止损盯盘 · #"
+            suffix = instance.name.removeprefix(prefix)
+            if instance.name.startswith(prefix) and suffix.isdecimal():
+                entry = manager.order_records.get(int(suffix))
+                if (entry and entry.source_type == "MANUAL" and entry.account_id == instance.account_id
+                        and entry.symbol == instance.symbol):
+                    instance.entry_order_id = entry.order_id
         manager.strategies[instance.strategy_id] = instance
-    manager.order_records = {row["order_id"]: OrderRecord(**row) for row in saved["orders"]}
+    manager.sync_attached_guards()
     manager.order_history_ids.extend(saved["history"])
     manager.trade_blotter.extend(saved["fills"])
     manager.kline_marks = {symbol: deque(marks, maxlen=80) for symbol, marks in saved["marks"].items()}

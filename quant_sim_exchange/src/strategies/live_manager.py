@@ -82,6 +82,13 @@ class OrderRecord:
     source_label: str      # "手动交易" or strategy name
     strategy_id: str | None
     created_ts_sec: int
+    stp_mode: str = "CANCEL_OLDEST"
+
+    @property
+    def can_amend(self) -> bool:
+        return (self.source_type == "MANUAL" and self.tif == "GTC"
+                and self.order_type in ("LIMIT", "POST_ONLY")
+                and self.status in ("ACCEPTED", "PARTIALLY_FILLED"))
 
 
 @dataclass(slots=True)
@@ -148,6 +155,8 @@ class LiveStrategyInstance:
     px_history: deque[int] = field(default_factory=lambda: deque(maxlen=240))
     pnl_sparkline: deque[float] = field(default_factory=lambda: deque(maxlen=60))
     anchor_px_tick: int = 0
+    entry_order_id: int | None = None
+    prior_filled_qty: int = 0
 
     def compute_metrics(self, mark_px_tick: int) -> dict[str, Any]:
         net_q = self.cost_tracker.net_qty
@@ -166,6 +175,7 @@ class LiveStrategyInstance:
             "account_id": self.account_id,
             "status": self.status,
             "params": self.params,
+            "entry_order_id": self.entry_order_id,
             "step_count": self.step_count,
             "latest_signal": self.latest_signal,
             "last_action_text": self.last_action_text,
@@ -295,6 +305,7 @@ class LiveStrategyManager:
         status_code: int,
         ts_ns: int,
         strategy_id: str | None = None,
+        stp_mode: str = "CANCEL_OLDEST",
     ) -> None:
         status_map = {
             1: "ACCEPTED",
@@ -319,6 +330,7 @@ class LiveStrategyManager:
             source_label=strat.name if strat else "手动委托",
             strategy_id=strategy_id,
             created_ts_sec=max(1, int(ts_ns // 1_000_000_000)),
+            stp_mode=stp_mode,
         )
         self.order_records[order_id] = rec
         if self.journal is not None:
@@ -374,7 +386,7 @@ class LiveStrategyManager:
                     (m_acc, m_oid, m_side, False),
                 ):
                     sid_owner = self.oid_to_strategy.get(oid)
-                    if acc_id not in (1, 2, 3, 4, 5, 6, 7, 8, 9) and sid_owner is None:
+                    if not 1 <= acc_id <= 9 and sid_owner is None and oid not in self.order_records:
                         continue
 
                     fee_ppm = ex.taker_fee_ppm if is_taker else ex.maker_fee_ppm
@@ -443,6 +455,25 @@ class LiveStrategyManager:
                             "strategy_id": sid_owner,
                         }
                     )
+
+        self.sync_attached_guards()
+
+    def sync_attached_guards(self) -> None:
+        for guard in self.strategies.values():
+            if guard.entry_order_id is None or guard.status not in ("RUNNING", "PAUSED"):
+                continue
+            entry = self.order_records[guard.entry_order_id]
+            qty = guard.prior_filled_qty + entry.filled_qty
+            previous = guard.params["qty"]
+            guard.params["qty"] = qty
+            if qty == 0:
+                guard.latest_signal = "等待原单成交"
+                if entry.status == "CANCELED":
+                    guard.status = "STOPPED"
+                    guard.latest_signal = "原单已撤销，未成交"
+            elif previous == 0:
+                guard.latest_signal = "原单已有成交"
+            guard.last_action_text = f"保护数量 {qty} 股"
 
     def _submit_bot_order(
         self,
@@ -517,6 +548,11 @@ class LiveStrategyManager:
         for inst in list(self.strategies.values()):
             if inst.symbol not in ex.sym_to_id:
                 continue
+            if inst.entry_order_id is not None and emitted_orders:
+                # Earlier strategies in this tick may have filled the entry.
+                arena.hub.ingest_from_exchange(emit_snapshots=False)
+                self.ingest_hub_trades(arena)
+                emitted_orders = False
             sid = ex.sym_to_id[inst.symbol]
             snap = ex.snapshot_l2(sid, 3)
             lpx = arena.mark_price_tick(inst.symbol) if hasattr(arena, "mark_price_tick") else int(snap["last_price_tick"])
@@ -665,6 +701,8 @@ class LiveStrategyManager:
             elif inst.template == "tp_sl_guard":
                 c_side = str(p.get("close_side", "SELL")).upper()
                 q_guard = int(p["qty"])
+                if q_guard == 0:
+                    continue
                 tp_px = float(p["take_profit_price"]) if p.get("take_profit_price") else None
                 sl_px = float(p["stop_loss_price"]) if p.get("stop_loss_price") else None
                 cur_px = lpx / PRICE_SCALE
@@ -682,6 +720,8 @@ class LiveStrategyManager:
                     hit_sl = sl_px is not None and cur_px >= sl_px
 
                 if hit_tp or hit_sl:
+                    if inst.entry_order_id is not None:
+                        ex.cancel_order(inst.entry_order_id, ts_ns)
                     sd = Side.SELL if c_side == "SELL" else Side.BUY
                     rc = self._submit_bot_order(
                         arena, inst, sd, OrderType.MARKET_5LVL_IOC, TimeInForce.IOC, 0, q_guard, ts_ns
