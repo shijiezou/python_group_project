@@ -90,6 +90,20 @@ cdef struct SymbolBookState:
     PriceLevelNode* ask_levels
 
 
+cdef struct OrderTerms:
+    int64_t price
+    int64_t cash_required
+    int32_t limit_idx
+    int32_t max_levels
+    int8_t tif
+
+
+cdef struct FillEstimate:
+    int64_t qty
+    int64_t price_times_qty
+    int8_t cancel_reason
+
+
 cdef struct EventRecord:
     int64_t seq_id
     int64_t ts_ns
@@ -711,58 +725,108 @@ cdef class FastClearingExchange:
         self.free_top += 1
         self.active_order_count -= 1
 
-    cdef inline int _precheck_fok_nogil(
-        self,
-        SymbolBookState* bk,
-        int32_t acc_id,
-        int8_t side,
-        int32_t limit_idx,
-        int64_t qty,
-        int8_t stp_mode,
-        int32_t max_lvls,
-    ) noexcept nogil:
-        cdef int64_t needed = qty
-        cdef int32_t touched = 0
-        cdef int32_t idx, cur
-        cdef PriceLevelNode* lvl
+    cdef inline bint _valid_order_args(self, int32_t account_id, int32_t sym_id,
+                                      int8_t side, int64_t qty) noexcept nogil:
+        return (0 <= account_id < self.max_accounts and 0 <= sym_id < self.num_symbols
+                and side in (1, -1) and qty > 0)
 
+    cdef inline int _check_order_risk(self, SymbolBookState* bk, int32_t account_id,
+                                      int32_t sym_id, int8_t side, int8_t order_type,
+                                      int8_t tif, int64_t price_tick, int64_t qty,
+                                      OrderTerms* terms) noexcept nogil:
+        terms.price = price_tick
+        terms.tif = tif
+        terms.max_levels = 0
+        terms.cash_required = 0
+        if order_type == OTYPE_MARKET_5LVL_IOC:
+            terms.price = bk.upper_px if side == 1 else bk.lower_px
+            terms.tif = TIF_IOC
+            terms.max_levels = 5
+        elif (price_tick < bk.lower_px or price_tick > bk.upper_px
+              or (price_tick - bk.lower_px) % bk.tick_step != 0):
+            return STATUS_REJECTED_PRICE_BAND
+
+        terms.limit_idx = <int32_t>((terms.price - bk.lower_px) // bk.tick_step)
         if side == 1:
-            self._refresh_best_ask_nogil(bk)
-            idx = bk.best_ask_idx
-            while idx < bk.num_ticks and idx <= limit_idx:
-                lvl = &bk.ask_levels[idx]
-                if lvl.total_qty > 0:
-                    if max_lvls > 0 and touched >= max_lvls:
+            terms.cash_required = calc_worst_freeze_nogil(terms.price, qty, self.max_fee_ppm)
+            if self.cash_avail[account_id] < terms.cash_required:
+                return STATUS_REJECTED_CASH
+        elif self.sec_avail[sym_id * self.max_accounts + account_id] < qty:
+            return STATUS_REJECTED_POS
+        return 0
+
+    cdef void _estimate_fills(self, SymbolBookState* bk, int32_t account_id, int8_t side,
+                              int8_t order_type, OrderTerms* terms, int64_t qty,
+                              int8_t stp_mode, FillEstimate* estimate) noexcept nogil:
+        cdef int32_t idx = bk.best_ask_idx if side == 1 else bk.best_bid_idx
+        cdef PriceLevelNode* levels = bk.ask_levels if side == 1 else bk.bid_levels
+        cdef int32_t touched = 0
+        cdef int32_t slot
+        cdef int64_t fill
+        estimate.qty = 0
+        estimate.price_times_qty = 0
+        estimate.cancel_reason = 0
+
+        while (idx <= terms.limit_idx if side == 1 else idx >= terms.limit_idx):
+            slot = levels[idx].head_slot
+            idx += side
+            if slot == NULL_SLOT:
+                continue
+            if order_type == OTYPE_POST_ONLY:
+                estimate.cancel_reason = CX_POST_ONLY
+                return
+            if terms.max_levels and touched == terms.max_levels:
+                break
+            touched += 1
+            while slot != NULL_SLOT:
+                if stp_mode != STP_NONE and self.arena[slot].account_id == account_id:
+                    if terms.tif == TIF_FOK:
+                        estimate.cancel_reason = CX_FOK_STP
                         break
-                    touched += 1
-                    cur = lvl.head_slot
-                    while cur != NULL_SLOT:
-                        if stp_mode != STP_NONE and self.arena[cur].account_id == acc_id:
-                            return -1
-                        needed -= self.arena[cur].open_qty
-                        if needed <= 0:
-                            return 0
-                        cur = self.arena[cur].next_slot
-                idx += 1
+                    if stp_mode != STP_CANCEL_OLDEST:
+                        estimate.cancel_reason = CX_STP
+                        return
+                else:
+                    fill = min(qty - estimate.qty, self.arena[slot].open_qty)
+                    estimate.qty += fill
+                    estimate.price_times_qty += fill * self.arena[slot].limit_px
+                    if estimate.qty == qty:
+                        return
+                slot = self.arena[slot].next_slot
+            if estimate.cancel_reason == CX_FOK_STP:
+                break
+
+        if terms.tif == TIF_FOK:
+            estimate.qty = 0
+            estimate.price_times_qty = 0
+            if estimate.cancel_reason == 0:
+                estimate.cancel_reason = CX_FOK_DEPTH
+        elif terms.tif == TIF_IOC:
+            estimate.cancel_reason = CX_5LVL_IOC if order_type == OTYPE_MARKET_5LVL_IOC else CX_IOC
+
+    def preview_order(self, int32_t account_id, int32_t sym_id, int8_t side,
+                      int8_t order_type, int8_t tif, int64_t price_tick, int64_t qty,
+                      int8_t stp_mode=STP_CANCEL_OLDEST):
+        """Read the FIFO queues without reserving balances, consuming IDs or emitting events."""
+        if not self._valid_order_args(account_id, sym_id, side, qty):
+            return STATUS_REJECTED_PARAM, 0, 0, 0
+        cdef SymbolBookState* bk = &self.books[sym_id]
+        cdef OrderTerms terms
+        cdef int status = self._check_order_risk(bk, account_id, sym_id, side, order_type,
+                                                 tif, price_tick, qty, &terms)
+        if status:
+            return status, 0, 0, 0
+        cdef FillEstimate estimate
+        self._estimate_fills(bk, account_id, side, order_type, &terms, qty, stp_mode, &estimate)
+        if estimate.cancel_reason:
+            status = STATUS_CANCELED
+        elif estimate.qty == qty:
+            status = STATUS_FILLED
+        elif estimate.qty:
+            status = STATUS_PARTIAL
         else:
-            self._refresh_best_bid_nogil(bk)
-            idx = bk.best_bid_idx
-            while idx >= 0 and idx >= limit_idx:
-                lvl = &bk.bid_levels[idx]
-                if lvl.total_qty > 0:
-                    if max_lvls > 0 and touched >= max_lvls:
-                        break
-                    touched += 1
-                    cur = lvl.head_slot
-                    while cur != NULL_SLOT:
-                        if stp_mode != STP_NONE and self.arena[cur].account_id == acc_id:
-                            return -1
-                        needed -= self.arena[cur].open_qty
-                        if needed <= 0:
-                            return 0
-                        cur = self.arena[cur].next_slot
-                idx -= 1
-        return -2
+            status = STATUS_ACCEPTED
+        return status, estimate.qty, estimate.price_times_qty, estimate.cancel_reason
 
     cdef int32_t _submit_order_nogil(
         self,
@@ -777,45 +841,33 @@ cdef class FastClearingExchange:
         int8_t stp_mode,
         int64_t ts_ns,
     ) noexcept nogil:
-        if order_id <= 0 or qty <= 0 or account_id < 0 or account_id >= self.max_accounts or sym_id < 0 or sym_id >= self.num_symbols:
-            return STATUS_REJECTED_PARAM
-        if side != 1 and side != -1:
+        if order_id <= 0 or not self._valid_order_args(account_id, sym_id, side, qty):
             return STATUS_REJECTED_PARAM
         if self._hash_get_nogil(order_id) != NULL_SLOT:
             return STATUS_REJECTED_DUP_OID
 
         cdef SymbolBookState* bk = &self.books[sym_id]
-        cdef int64_t eff_px = price_tick
-        cdef int8_t eff_tif = tif
-        cdef int32_t max_lvls = 0
-
-        if order_type == OTYPE_MARKET_5LVL_IOC:
-            eff_px = bk.upper_px if side == 1 else bk.lower_px
-            eff_tif = TIF_IOC
-            max_lvls = 5
-        else:
-            if eff_px < bk.lower_px or eff_px > bk.upper_px:
+        cdef OrderTerms terms
+        cdef int risk = self._check_order_risk(bk, account_id, sym_id, side, order_type,
+                                               tif, price_tick, qty, &terms)
+        if risk:
+            if risk == STATUS_REJECTED_PRICE_BAND:
                 self.rejected_band_count += 1
-                return STATUS_REJECTED_PRICE_BAND
-            if (eff_px - bk.lower_px) % bk.tick_step != 0:
-                self.rejected_band_count += 1
-                return STATUS_REJECTED_PRICE_BAND
-
-        cdef int32_t limit_idx = <int32_t>((eff_px - bk.lower_px) // bk.tick_step)
-        cdef int32_t sec_offset = sym_id * self.max_accounts
-
-        cdef int64_t taker_frozen_cash = 0
-        if side == 1:
-            taker_frozen_cash = calc_worst_freeze_nogil(eff_px, qty, self.max_fee_ppm)
-            if self.cash_avail[account_id] < taker_frozen_cash:
+            elif risk == STATUS_REJECTED_CASH:
                 self.rejected_cash_count += 1
-                return STATUS_REJECTED_CASH
+            else:
+                self.rejected_pos_count += 1
+            return risk
+        cdef int64_t eff_px = terms.price
+        cdef int8_t eff_tif = terms.tif
+        cdef int32_t max_lvls = terms.max_levels
+        cdef int32_t limit_idx = terms.limit_idx
+        cdef int32_t sec_offset = sym_id * self.max_accounts
+        cdef int64_t taker_frozen_cash = terms.cash_required
+        if side == 1:
             self.cash_avail[account_id] -= taker_frozen_cash
             self.cash_frozen[account_id] += taker_frozen_cash
         else:
-            if self.sec_avail[sec_offset + account_id] < qty:
-                self.rejected_pos_count += 1
-                return STATUS_REJECTED_POS
             self.sec_avail[sec_offset + account_id] -= qty
             self.sec_frozen[sec_offset + account_id] += qty
 
@@ -841,11 +893,10 @@ cdef class FastClearingExchange:
                     self._push_event_nogil(self.seq_id, ts_ns, EV_ORDER_CANCEL, sym_id, order_id, 0, account_id, 0, side, eff_px, qty, CX_POST_ONLY)
                     return STATUS_CANCELED
 
-        cdef int fok_rc
-        cdef int8_t fok_reason
+        cdef FillEstimate fok
         if eff_tif == TIF_FOK:
-            fok_rc = self._precheck_fok_nogil(bk, account_id, side, limit_idx, qty, stp_mode, max_lvls)
-            if fok_rc != 0:
+            self._estimate_fills(bk, account_id, side, order_type, &terms, qty, stp_mode, &fok)
+            if fok.cancel_reason:
                 if side == 1:
                     self.cash_frozen[account_id] -= taker_frozen_cash
                     self.cash_avail[account_id] += taker_frozen_cash
@@ -854,12 +905,11 @@ cdef class FastClearingExchange:
                     self.sec_avail[sec_offset + account_id] += qty
                 self.total_cancels += 1
                 self.fok_rollback_count += 1
-                if fok_rc == -1:
+                if fok.cancel_reason == CX_FOK_STP:
                     self.fok_stp_rollback_count += 1
                     self.stp_intercept_count += 1
                 self.seq_id += 1
-                fok_reason = CX_FOK_STP if fok_rc == -1 else CX_FOK_DEPTH
-                self._push_event_nogil(self.seq_id, ts_ns, EV_ORDER_CANCEL, sym_id, order_id, 0, account_id, 0, side, eff_px, qty, fok_reason)
+                self._push_event_nogil(self.seq_id, ts_ns, EV_ORDER_CANCEL, sym_id, order_id, 0, account_id, 0, side, eff_px, qty, fok.cancel_reason)
                 return STATUS_CANCELED
 
         cdef int64_t rem_qty = qty

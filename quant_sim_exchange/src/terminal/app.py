@@ -611,9 +611,10 @@ app = FastAPI(
 @app.middleware("http")
 async def checkpoint_after_write(request: Request, call_next):
     response = await call_next(request)
-    trading_paths = ("/api/order", "/api/cancel", "/api/live_strategies", "/api/bots/settings",
+    trading_paths = ("/api/order/cancel_all", "/api/cancel", "/api/live_strategies", "/api/bots/settings",
                      "/api/shock", "/api/sim/", "/api/snapshots/load")
-    if request.method in {"POST", "PUT", "DELETE"} and response.status_code < 400 and request.url.path.startswith(trading_paths):
+    changes_market = request.url.path == "/api/order" or request.url.path.startswith(trading_paths)
+    if request.method in {"POST", "PUT", "DELETE"} and response.status_code < 400 and changes_market:
         autosave()
     return response
 
@@ -1023,55 +1024,66 @@ async def get_account(account_id: int, symbol: str | None = None) -> dict[str, A
     }
 
 
-@app.post("/api/order")
-async def post_order(req: OrderRequestModel) -> dict[str, Any]:
+def order_parameters(req: OrderRequestModel) -> dict[str, int]:
     ex = state.arena.exchange
     if req.symbol not in ex.sym_to_id:
         raise HTTPException(status_code=404, detail=f"Unknown symbol {req.symbol}")
     validate_market(req.market_id, req.symbol)
-    sid = ex.sym_to_id[req.symbol]
     spec = state.arena.specs[req.symbol]
-
-    side_i = int(Side.BUY if req.side == "BUY" else Side.SELL)
-    otype_map = {
-        "LIMIT": int(OrderType.LIMIT),
-        "MARKET_5LVL_IOC": int(OrderType.MARKET_5LVL_IOC),
-        "POST_ONLY": int(OrderType.POST_ONLY),
-    }
-    tif_map = {
-        "GTC": int(TimeInForce.GTC),
-        "IOC": int(TimeInForce.IOC),
-        "FOK": int(TimeInForce.FOK),
-    }
-    stp_map = {
-        "NONE": int(STPMode.NONE),
-        "CANCEL_OLDEST": int(STPMode.CANCEL_OLDEST),
-        "CANCEL_NEWEST": int(STPMode.CANCEL_NEWEST),
-        "CANCEL_BOTH": int(STPMode.CANCEL_BOTH),
-    }
-
     if req.order_type == "MARKET_5LVL_IOC":
         px_tick = 0
     else:
         raw_tick = price_from_str(f"{req.price:.4f}")
         px_tick = (raw_tick // spec.tick_step) * spec.tick_step
 
+    return {
+        "account_id": req.account_id,
+        "sym_id": ex.sym_to_id[req.symbol],
+        "side": Side[req.side],
+        "order_type": OrderType[req.order_type],
+        "tif": TimeInForce[req.tif],
+        "price_tick": px_tick,
+        "qty": req.qty,
+        "stp_mode": STPMode[req.stp_mode],
+    }
+
+
+@app.post("/api/order/preview")
+async def preview_order(req: OrderRequestModel) -> dict[str, Any]:
+    parameters = order_parameters(req)
+    status, filled, price_times_qty, cancel_reason = state.arena.exchange.preview_order(**parameters)
+    reason = {
+        10: "价格超出涨跌停范围或不符合最小报价单位",
+        11: "可用资金不足",
+        12: "可卖持仓不足",
+        13: "委托参数无效",
+    }.get(status)
+    if cancel_reason:
+        reason = {
+            2: "立即成交后撤销余量",
+            3: "五档内未能全部成交",
+            4: "对手盘深度不足",
+            5: "全部成交委托触发自成交保护",
+            6: "仅挂单委托会立即成交",
+            7: "自成交保护",
+        }[cancel_reason]
+    return {
+        "status_code": status,
+        "filled_qty": filled,
+        "avg_price": price_times_qty / (filled * PRICE_SCALE) if filled else None,
+        "resting_qty": req.qty - filled if status in (1, 2) else 0,
+        "canceled_qty": req.qty - filled if status == 4 else 0,
+        "reason": reason,
+    }
+
+
+@app.post("/api/order")
+async def post_order(req: OrderRequestModel) -> dict[str, Any]:
+    parameters = order_parameters(req)
     oid = state.arena.next_order_id()
     ts_ord = state.order_time_ns()
-
     t_in_ns = time.perf_counter_ns()
-    rc = ex.submit_order(
-        oid,
-        req.account_id,
-        sid,
-        side_i,
-        otype_map[req.order_type],
-        tif_map[req.tif],
-        px_tick,
-        req.qty,
-        stp_map[req.stp_mode],
-        ts_ord,
-    )
+    rc = state.arena.exchange.submit_order(order_id=oid, ts_ns=ts_ord, **parameters)
     t_core_ns = time.perf_counter_ns()
     state.arena.live_manager.register_order(
         order_id=oid,
@@ -1080,7 +1092,7 @@ async def post_order(req: OrderRequestModel) -> dict[str, Any]:
         side=req.side,
         order_type=req.order_type,
         tif=req.tif,
-        price_tick=px_tick,
+        price_tick=parameters["price_tick"],
         qty=req.qty,
         status_code=rc,
         ts_ns=ts_ord,
