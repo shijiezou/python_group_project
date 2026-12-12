@@ -417,6 +417,8 @@
     .order-summary { display: grid; gap: 4px; padding-block: 7px; border-top: 1px solid var(--rule); }
     .summary-line { display: flex; justify-content: space-between; gap: 7px; font-size: 12px; color: var(--muted); }
     .summary-line strong { color: var(--ink); font-weight: 550; white-space: nowrap; }
+    .execution-preview { margin: 0; font-size: 12px; line-height: 1.5; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .execution-preview:empty { display: none; }
     .ticket-status { font-size: 12px; color: var(--muted); }
     .ticket-status:empty { display: none; }
     .ticket-status[data-error="true"], .activity-line [data-error="true"], .bt-status[data-error="true"] {
@@ -912,7 +914,7 @@
 
             <div class="ex-box-field">
               <div class="ex-box-top">
-                <label for="orderAmountInput">预估成交额</label>
+                <label for="orderAmountInput">委托金额</label>
                 <span class="muted">按百股整手换算</span>
               </div>
               <div class="ex-box-row">
@@ -950,6 +952,7 @@
               </div>
             </div>
 
+            <p id="executionPreview" class="execution-preview" aria-label="下单预演">等待盘口…</p>
             <button id="submitOrderBtn" type="submit" class="btn-submit-buy" disabled>买入</button>
             <p id="ticketStatus" class="ticket-status" role="status"></p>
           </form>
@@ -1669,6 +1672,7 @@
       el("viewBacktest").classList.toggle("active", !live);
       setSelection("navLiveBtn", live, "aria-current");
       setSelection("navBtBtn", !live, "aria-current");
+      queueExecutionPreview();
       if (live) drawKlines();
       else switchBacktestMode(backtestMode);
     }
@@ -1738,6 +1742,7 @@
       setSelection("ticketModeBotBtn", !isManual);
       el("orderForm").hidden = !isManual;
       el("liveBotForm").hidden = isManual;
+      queueExecutionPreview();
       if (!isManual) {
         syncLiveBotSymbolOptions();
         renderLiveBotParamInputs();
@@ -2973,6 +2978,8 @@
       if (Number.isFinite(amt) && amt > 0 && Number.isFinite(px) && px > 0) {
         const rawLots = Math.floor(amt / (px * 100));
         el("orderQtyInput").value = Math.max(100, rawLots * 100);
+      } else {
+        el("orderQtyInput").value = "0";
       }
       status("ticketStatus", "");
       updateOrderPreview();
@@ -3089,7 +3096,8 @@
         ? (latestSnapshot?.last_price || getCurSpec()?.ref_price || 0)
         : (el("orderPriceInput").valueAsNumber || 0);
       if (!editingAmount && document.activeElement !== el("orderAmountInput")) {
-        el("orderAmountInput").value = (validQty && estRefPx > 0) ? (qty * estRefPx).toFixed(2) : "";
+        const amount = qty === 0 ? 0 : (validQty && estRefPx > 0 ? qty * estRefPx : null);
+        el("orderAmountInput").value = amount == null ? "" : amount.toFixed(2);
       }
 
       el("maxTradableHint").textContent = `${buying ? "可买" : "可卖"} ${max == null ? "–" : number.format(max)} 股`;
@@ -3102,10 +3110,96 @@
       const button = el("submitOrderBtn");
       button.className = buying ? "btn-submit-buy" : "btn-submit-sell";
       button.disabled = orderBusy || !getCurSpec() || !latestSnapshot || latestSnapshot.replay_tradable === false
-        || (orderRatioPercent != null && !validQty);
+        || !validQty;
       const symShort = getCurSpec()?.name || currentSymbol;
       button.textContent = orderBusy ? "正在提交…" : `${buying ? "买入" : "卖出"} ${symShort}`;
+      queueExecutionPreview();
     }
+
+    function manualOrderPayload() {
+      const orderType = el("orderTypeSelect").value;
+      const payload = {
+        market_id: marketId, account_id: 1, symbol: currentSymbol, side: orderSide,
+        order_type: orderType, tif: el("tifSelect").value, stp_mode: "CANCEL_OLDEST",
+        price: orderType === "MARKET_5LVL_IOC" ? 0 : el("orderPriceInput").valueAsNumber,
+        qty: el("orderQtyInput").valueAsNumber
+      };
+      if (el("enableTpSlCheck").checked) {
+        const tp = el("tpPriceInput").valueAsNumber;
+        const sl = el("slPriceInput").valueAsNumber;
+        if (Number.isFinite(tp) && tp > 0) payload.take_profit_price = tp;
+        if (Number.isFinite(sl) && sl > 0) payload.stop_loss_price = sl;
+      }
+      return payload;
+    }
+
+    let previewTimer, previewBusy = false, previewKey = "", pendingPreview = null;
+    let lastPreviewAt = -Infinity;
+    const previewPrice = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+
+    function queueExecutionPreview() {
+      const output = el("executionPreview");
+      const active = !document.hidden && !gameChartMode && !el("orderForm").hidden
+        && el("viewLive").classList.contains("active");
+      const payload = manualOrderPayload();
+      let prompt = "";
+      if (!latestSnapshot || !getCurSpec()) prompt = "等待盘口…";
+      else if (latestSnapshot.replay_tradable === false) prompt = "当前回放时段不可交易";
+      else if (!Number.isSafeInteger(payload.qty) || payload.qty <= 0) prompt = "输入有效股数后预演";
+      else if (payload.order_type !== "MARKET_5LVL_IOC" && !validLimitPrice(getCurSpec(), payload.price)) prompt = "输入有效限价后预演";
+      if (!active || prompt || payload.qty === 0) {
+        clearTimeout(previewTimer);
+        previewTimer = null;
+        pendingPreview = null;
+        previewKey = "";
+        output.textContent = active && payload.qty !== 0 ? prompt : "";
+        return;
+      }
+      const key = JSON.stringify(payload);
+      const changed = key !== previewKey;
+      if (changed) output.textContent = "正在预演…";
+      previewKey = key;
+      pendingPreview = payload;
+      scheduleExecutionPreview(changed);
+    }
+
+    function scheduleExecutionPreview(inputChanged = false) {
+      if (previewBusy || !pendingPreview) return;
+      if (inputChanged) clearTimeout(previewTimer);
+      else if (previewTimer != null) return;
+      // Form edits respond promptly; a moving market shares one trailing quote.
+      const delay = inputChanged ? 100 : Math.max(0, 650 - (performance.now() - lastPreviewAt));
+      previewTimer = setTimeout(fetchExecutionPreview, delay);
+    }
+
+    async function fetchExecutionPreview() {
+      const payload = pendingPreview, key = previewKey;
+      previewTimer = null;
+      pendingPreview = null;
+      previewBusy = true;
+      lastPreviewAt = performance.now();
+      try {
+        const result = await request("/api/order/preview", payload);
+        if (key === previewKey) el("executionPreview").textContent = formatExecutionPreview(result);
+      } catch (error) {
+        if (key === previewKey) el("executionPreview").textContent = error.httpStatus === 409 ? error.message : "预演暂不可用";
+      } finally {
+        previewBusy = false;
+        scheduleExecutionPreview(key !== previewKey);
+      }
+    }
+
+    function formatExecutionPreview(result) {
+      if (result.status_code >= 10) return `预计拒单 · ${result.reason || "委托参数无效"}`;
+      const parts = [`预计成交 ${number.format(result.filled_qty)} 股`];
+      if (result.filled_qty) parts.push(`均价 ${previewPrice.format(result.avg_price)} 元`);
+      if (result.resting_qty) parts.push(`${number.format(result.resting_qty)} 股挂单`);
+      if (result.canceled_qty) parts.push(`${number.format(result.canceled_qty)} 股撤销`);
+      if (result.reason) parts.push(result.reason);
+      return parts.join(" · ");
+    }
+
+    document.addEventListener("visibilitychange", queueExecutionPreview);
 
     let accountLoading = false;
     const cancelPending = new Set();
@@ -3251,15 +3345,14 @@
       event.preventDefault();
       if (el("submitOrderBtn").disabled) return;
       const spec = getCurSpec();
-      const orderType = el("orderTypeSelect").value;
-      const market = orderType === "MARKET_5LVL_IOC";
+      const payload = manualOrderPayload();
+      const submittedRatio = orderRatioPercent;
       const priceInput = el("orderPriceInput");
       const qtyInput = el("orderQtyInput");
-      const price = market ? 0 : priceInput.valueAsNumber;
-      const qty = qtyInput.valueAsNumber;
+      const { price, qty } = payload;
       priceInput.removeAttribute("aria-invalid");
       qtyInput.removeAttribute("aria-invalid");
-      if (!market && !validLimitPrice(spec, price)) {
+      if (payload.order_type !== "MARKET_5LVL_IOC" && !validLimitPrice(spec, price)) {
         const digits = digitsFor(spec);
         status("ticketStatus", `价格需在 ${spec.lower_limit.toFixed(digits)}–${spec.upper_limit.toFixed(digits)} 元内，并按 ${spec.tick_step} 元递增。`, true);
         priceInput.setAttribute("aria-invalid", "true");
@@ -3276,14 +3369,6 @@
       updateOrderPreview();
       status("ticketStatus", "正在等待委托回报…");
       try {
-        const payload = { market_id: marketId, account_id: 1, symbol: currentSymbol, side: orderSide, order_type: orderType,
-          tif: el("tifSelect").value, price, qty, stp_mode: "CANCEL_OLDEST" };
-        if (el("enableTpSlCheck").checked) {
-          const tpV = el("tpPriceInput").valueAsNumber;
-          const slV = el("slPriceInput").valueAsNumber;
-          if (Number.isFinite(tpV) && tpV > 0) payload.take_profit_price = tpV;
-          if (Number.isFinite(slV) && slV > 0) payload.stop_loss_price = slV;
-        }
         const result = await request("/api/order", payload);
         if (payload.market_id !== marketId) return;
         const labels = {
@@ -3295,7 +3380,17 @@
         const latSuffix = result.engine_core_us !== undefined ? ` · 撮合内核 ${result.engine_core_us} µs` : "";
         const guardSuffix = result.tp_sl_strategy_id ? " · 已挂载止盈止损盯盘" : "";
         const reply = `${labels[result.status] || result.status} · #${result.order_id}`;
-        status("ticketStatus", `${payload.symbol} · ${reply}${guardSuffix}`, !result.accepted);
+        const currentDraft = manualOrderPayload();
+        // Ratio-based quantities can update with the balance before the receipt arrives.
+        if (submittedRatio !== null && submittedRatio === orderRatioPercent) currentDraft.qty = qty;
+        const sameDraft = submittedRatio === orderRatioPercent && JSON.stringify(currentDraft) === JSON.stringify(payload);
+        if (result.accepted && sameDraft) {
+          orderRatioPercent = null;
+          qtyInput.value = "0";
+          el("orderAmountInput").value = "0.00";
+        }
+        const inOpenOrders = result.status === "ACCEPTED" || result.status === "PARTIALLY_FILLED";
+        status("ticketStatus", inOpenOrders ? "" : `${payload.symbol} · ${reply}${guardSuffix}`, !result.accepted);
         logStatus(`${payload.symbol} ${payload.side === "BUY" ? "买入" : "卖出"} ${number.format(qty)} 股 · ${reply}${latSuffix}${guardSuffix}`, !result.accepted);
         setSnapshot(result.snapshot);
         refreshLatencyHud();
