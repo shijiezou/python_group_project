@@ -83,13 +83,13 @@ function renderJournalAnalytics(analytics) {
   document.getElementById("trendTitle").textContent = cash ? "累计净收支（元，非盈亏）" : "累计成交额（元）";
   for (const button of document.querySelectorAll("[data-chart-metric]")) button.setAttribute("aria-pressed", String(button.dataset.chartMetric === journalChartMetric));
   renderJournalLine("turnoverChart", "turnoverReadout", analytics.series, cash ? "cumulative_net_cash_flow_micro" : "cumulative_turnover_micro", cash ? "累计交易净收支" : "累计成交额", "var(--accent)");
-  renderJournalLine("feeChart", "feeReadout", analytics.series, "cumulative_fee_micro", "累计手续费", "var(--chart-amber)");
+  renderJournalLine("feeChart", "feeReadout", analytics.series, "cumulative_fee_micro", "累计手续费", "var(--color-amber)");
   renderJournalBars("sideChart", totals.fills ? [
-    { label: `买入 · ${journalChartNumber.format(totals.buy_qty)} 股`, value: totals.buy_notional_micro, color: "var(--chart-green)" },
-    { label: `卖出 · ${journalChartNumber.format(totals.sell_qty)} 股`, value: totals.sell_notional_micro, color: "var(--chart-red)" },
+    { label: `买入 · ${journalChartNumber.format(totals.buy_qty)} 股`, value: totals.buy_notional_micro, color: "var(--color-red)" },
+    { label: `卖出 · ${journalChartNumber.format(totals.sell_qty)} 股`, value: totals.sell_notional_micro, color: "var(--color-green)" },
   ] : []);
   const symbols = analytics.by_symbol.slice(0, 6).map(row => ({ label: row.symbol, value: row.turnover_micro, color: "var(--accent)" }));
-  if (analytics.by_symbol.length > 6) symbols.push({ label: "其余股票合计", value: analytics.by_symbol.slice(6).reduce((sum, row) => sum + row.turnover_micro, 0), color: "var(--chart-amber)" });
+  if (analytics.by_symbol.length > 6) symbols.push({ label: "其余股票合计", value: analytics.by_symbol.slice(6).reduce((sum, row) => sum + row.turnover_micro, 0), color: "var(--color-amber)" });
   renderJournalBars("symbolChart", symbols);
   document.getElementById("analyticsScope").textContent = `${totals.fills} 条成交`;
   for (const [id, field] of [["billBuy", "buy_outflow_micro"], ["billSell", "sell_inflow_micro"], ["billFees", "fee_micro"], ["billNet", "net_cash_flow_micro"]]) document.getElementById(id).textContent = chartMoney(totals[field]);

@@ -11,6 +11,11 @@ let busy = false;
 let lastReport = null;
 
 function textCell(row, text) { const cell = row.insertCell(); cell.textContent = text ?? "—"; return cell; }
+function sideCell(row, side) {
+  if (side === "BUY") textCell(row, "买入").className = "px-up";
+  else if (side === "SELL") textCell(row, "卖出").className = "px-down";
+  else textCell(row, "—");
+}
 function localTime(ns) { return ns ? new Date(Number(ns) / 1e6).toLocaleString("zh-CN", { hour12: false }) : "—"; }
 function message(text, error = false) { el("status").textContent = text; el("status").dataset.error = String(error); }
 async function request(url, payload) {
@@ -87,7 +92,8 @@ async function loadReview() {
     textCell(row, eventLabels[event.event_type]).className = `event-${event.event_type.toLowerCase()}`;
     const orderCell = textCell(row, event.order_id ?? "—");
     if (event.account_id) { const account = document.createElement("small"); account.textContent = `账户 #${event.account_id}`; orderCell.append(account); }
-    textCell(row, event.symbol); textCell(row, event.side === "BUY" ? "买入" : event.side === "SELL" ? "卖出" : "—");
+    textCell(row, event.symbol);
+    sideCell(row, event.side);
     textCell(row, event.price_tick ? (event.price_tick / 1e4).toFixed(4) : "—");
     textCell(row, event.qty || "—"); textCell(row, event.event_type === "FILL" ? (event.fee_micro / 1e6).toFixed(6) : "—");
     textCell(row, event.source_label);
@@ -97,7 +103,10 @@ async function loadReview() {
   const orderBody = el("orderRows"); orderBody.replaceChildren();
   for (const order of orders) {
     const row = orderBody.insertRow();
-    for (const value of [order.order_id, order.symbol, order.side === "BUY" ? "买入" : "卖出", order.order_type, order.tif, order.price_tick ? (order.price_tick / 1e4).toFixed(4) : "—", order.qty, order.filled_qty, order.canceled_qty, statusLabels[order.status] || order.status, order.carried ? "是" : "否"]) textCell(row, value);
+    textCell(row, order.order_id);
+    textCell(row, order.symbol);
+    sideCell(row, order.side);
+    for (const value of [order.order_type, order.tif, order.price_tick ? (order.price_tick / 1e4).toFixed(4) : "—", order.qty, order.filled_qty, order.canceled_qty, statusLabels[order.status] || order.status, order.carried ? "是" : "否"]) textCell(row, value);
   }
   el("initialConfig").textContent = JSON.stringify(session.initial, null, 2);
   const exportQuery = new URLSearchParams(appliedFilters);
@@ -145,3 +154,95 @@ el("newSessionForm").addEventListener("submit", event => {
   });
 });
 perform(() => loadSessions());
+
+const reviewTabs = [...document.querySelectorAll(".review-nav button")];
+for (const tab of reviewTabs) {
+  tab.addEventListener("click", () => {
+    for (const item of reviewTabs) {
+      const selected = item === tab;
+      item.classList.toggle("active", selected);
+      item.setAttribute("aria-pressed", String(selected));
+      el(item.getAttribute("aria-controls")).hidden = !selected;
+    }
+    if (lastReport && !el("overview").hidden) renderJournalAnalytics(lastReport.analytics);
+  });
+}
+
+function connectMarket() {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(protocol + "//" + location.host + "/ws/market");
+  socket.onopen = () => {
+    el("wsDot").className = "dot dot-green";
+    el("wsLabel").textContent = "行情在线";
+  };
+  socket.onclose = () => {
+    el("wsDot").className = "dot dot-amber";
+    el("wsLabel").textContent = "重连中";
+    setTimeout(connectMarket, 1500);
+  };
+}
+connectMarket();
+
+const palette = el("cmdBackdrop");
+const search = el("cmdInput");
+const commandList = el("cmdList");
+function renderCommands() {
+  const query = search.value.trim().toLowerCase();
+  const actions = [...reviewTabs, el("refresh"), el("clearFilters"), ...document.querySelectorAll(".topbar nav a:not([aria-current])")];
+  commandList.replaceChildren();
+  for (const action of actions) {
+    if (!action.textContent.toLowerCase().includes(query)) continue;
+    addCommand(action.textContent, action.tagName === "A" ? "工作区" : "复盘", () => action.click());
+  }
+  for (const option of el("filterSymbol").options) {
+    if (!option.text.toLowerCase().includes(query)) continue;
+    addCommand(option.text, "筛选股票", () => {
+      el("filterSymbol").value = option.value;
+      el("filterForm").requestSubmit();
+    });
+  }
+  if (!commandList.children.length) commandList.textContent = "无匹配指令";
+  commandList.firstElementChild?.classList.add("focused");
+}
+
+function addCommand(label, hint, run) {
+  const button = document.createElement("button");
+  button.className = "cmd-item";
+  const detail = document.createElement("span");
+  detail.className = "muted";
+  detail.textContent = hint;
+  button.append(label, detail);
+  button.onclick = () => {
+    palette.close();
+    run();
+  };
+  commandList.append(button);
+}
+
+el("cmdTrigger").onclick = () => {
+  search.value = "";
+  renderCommands();
+  palette.showModal();
+};
+palette.onclick = event => { if (event.target === palette) palette.close(); };
+search.oninput = renderCommands;
+document.addEventListener("keydown", event => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+    event.preventDefault();
+    if (palette.open) palette.close();
+    else el("cmdTrigger").click();
+  }
+});
+search.onkeydown = event => {
+  const current = commandList.querySelector(".focused");
+  if (event.isComposing || !current) return;
+  if (event.key === "Enter") return current.click();
+  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  event.preventDefault();
+  const next = event.key === "ArrowDown"
+    ? current.nextElementSibling || commandList.firstElementChild
+    : current.previousElementSibling || commandList.lastElementChild;
+  current.classList.remove("focused");
+  next.classList.add("focused");
+  next.scrollIntoView({block: "nearest"});
+};
