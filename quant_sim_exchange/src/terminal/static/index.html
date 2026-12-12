@@ -567,6 +567,11 @@
       border: 1px solid var(--line); border-radius: var(--radius); background: var(--raised); color: var(--ink);
     }
     .cmd-dialog::backdrop { background: rgba(0, 0, 0, .68); }
+    #amendDialog { width: min(370px, calc(100% - 24px)); margin: auto; }
+    #amendForm { display: grid; gap: 16px; padding: 22px; }
+    #amendForm .button-row { justify-content: flex-end; gap: 8px; }
+    #amendError { color: var(--color-red); }
+    #amendError:empty { display: none; }
     .cmd-input-row { display: flex; align-items: center; gap: 10px; padding: 8px; border-bottom: 1px solid var(--line); }
     .cmd-list { max-height: min(330px, 50vh); padding: 4px; overflow: auto; }
     .cmd-item {
@@ -1031,9 +1036,9 @@
                 <thead><tr>
                   <th>委托编号</th><th>标的</th><th>委托来源</th><th>类型</th><th>方向</th>
                   <th class="num-right">委托价(元)</th><th class="num-right">已成 / 委托量</th>
-                  <th class="num-right">未成交量</th><th class="num-right">冻结资金(元)</th><th class="num-right">操作</th>
+                  <th class="num-right">未成交量</th><th class="num-right">同价前方(股)</th><th class="num-right">冻结资金(元)</th><th class="num-right">操作</th>
                 </tr></thead>
-                <tbody id="openOrdersBody"><tr><td colspan="10" class="empty">正在加载当前委托…</td></tr></tbody>
+                <tbody id="openOrdersBody"><tr><td colspan="11" class="empty">正在加载当前委托…</td></tr></tbody>
               </table>
             </div>
           </div>
@@ -1532,6 +1537,23 @@
         </div>
       </section>
     </div>
+  </dialog>
+
+  <dialog id="amendDialog" class="cmd-dialog" aria-labelledby="amendTitle">
+    <form id="amendForm">
+      <strong id="amendTitle"></strong>
+      <label class="field"><span class="field-label">委托价（元）</span>
+        <input class="input" id="amendPrice" type="number" inputmode="decimal" required autofocus>
+      </label>
+      <label class="field"><span class="field-label">新的剩余数量（股）</span>
+        <input class="input" id="amendQty" type="number" min="1" step="1" inputmode="numeric" required>
+      </label>
+      <div id="amendError" role="alert"></div>
+      <div class="button-row">
+        <button class="btn-ghost" type="button" onclick="el('amendDialog').close()">取消</button>
+        <button class="btn-primary" type="submit" id="amendSubmit">确认改单并重新排队</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="cmdBackdrop" class="cmd-dialog" aria-label="快捷命令" onclick="if (event.target === this) closeCmdPalette()">
@@ -3219,7 +3241,7 @@
       } catch {
         if (!accountData) {
           updateAccountTable("posTableBody", '<tr><td colspan="8" class="empty">账户加载失败，正在重试…</td></tr>');
-          updateAccountTable("openOrdersBody", '<tr><td colspan="10" class="empty">账户加载失败，正在重试…</td></tr>');
+          updateAccountTable("openOrdersBody", '<tr><td colspan="11" class="empty">账户加载失败，正在重试…</td></tr>');
         }
       } finally {
         accountLoading = false;
@@ -3287,11 +3309,15 @@
           <td class="num-right">${order.price.toFixed(digits)}</td>
           <td class="num-right">${number.format(filledQ)} / ${number.format(origQ)}</td>
           <td class="num-right" style="color:var(--ink); font-weight:560;">${number.format(order.open_qty)}</td>
+          <td class="num-right">${number.format(order.ahead_qty)}</td>
           <td class="num-right">${money.format(order.frozen_cash_cny)}</td>
-          <td class="num-right"><button type="button" class="btn-ghost btn-xs" data-order="${order.order_id}" onclick="cancelOrder(${order.order_id}, this)" ${cancelPending.has(order.order_id) ? "disabled" : ""}>撤单</button></td>
+          <td class="num-right">
+            ${order.can_amend ? `<button type="button" class="btn-ghost btn-xs" onclick="openAmend(${order.order_id})">改单</button>` : ""}
+            <button type="button" class="btn-ghost btn-xs" data-order="${order.order_id}" onclick="cancelOrder(${order.order_id}, this)" ${cancelPending.has(order.order_id) ? "disabled" : ""}>撤单</button>
+          </td>
         </tr>`;
       }).join("");
-      updateAccountTable("openOrdersBody", ordersHtml || '<tr><td colspan="10" class="empty">当前筛选条件下暂无活跃未成交挂单</td></tr>');
+      updateAccountTable("openOrdersBody", ordersHtml || '<tr><td colspan="11" class="empty">当前筛选条件下暂无活跃未成交挂单</td></tr>');
 
       // 3. Recent Fills & Order History Blotter
       const fillsHtml = (accountData.recent_fills || []).map(f => {
@@ -3404,6 +3430,43 @@
     }
     el("orderForm").addEventListener("submit", submitOrder);
     el("orderForm").addEventListener("input", event => event.target.removeAttribute("aria-invalid"));
+
+    function openAmend(id) {
+      const order = accountData.open_orders.find(o => o.order_id === id);
+      if (!order?.can_amend || cancelPending.has(id)) return;
+      const spec = symbolsMeta.find(s => s.symbol === order.symbol);
+      const revision = marketId;
+      const dialog = el("amendDialog");
+      el("amendTitle").textContent = `改单 · ${order.side === "BUY" ? "买入" : "卖出"} ${order.symbol} #${id}`;
+      Object.assign(el("amendPrice"), { min: spec.lower_limit, max: spec.upper_limit,
+        step: spec.tick_step, value: order.price.toFixed(digitsFor(spec)) });
+      el("amendQty").value = order.open_qty;
+      status("amendError", "");
+      el("amendForm").onsubmit = async event => {
+        event.preventDefault();
+        const price = el("amendPrice").valueAsNumber;
+        const qty = el("amendQty").valueAsNumber;
+        if (price === order.price && qty === order.open_qty) {
+          return status("amendError", "请修改委托价或剩余数量", true);
+        }
+        el("amendSubmit").disabled = true;
+        try {
+          const result = await request("/api/order/amend", { market_id: revision, order_id: id,
+            expected_open_qty: order.open_qty, price, qty });
+          dialog.close();
+          if (marketId !== revision) return;
+          if (currentSymbol === order.symbol) setSnapshot(result.snapshot);
+          logStatus(`改单成功 · #${id} → #${result.order_id} · ${price} 元 × ${number.format(qty)} 股`);
+        } catch (error) {
+          status("amendError", error.httpStatus ? error.message : "未收到改单回报，请查看当前委托", true);
+        } finally {
+          el("amendSubmit").disabled = false;
+          await Promise.all([refreshAccount(), refreshLiveStrategies()]);
+        }
+      };
+      dialog.showModal();
+      el("amendPrice").select();
+    }
 
     async function cancelOrder(id, button) {
       if (cancelPending.has(id)) return;
@@ -4863,7 +4926,7 @@
           <td class="num-right">
             <div class="button-row" style="justify-content:flex-end; gap:4px;">
               <button type="button" class="btn-ghost btn-xs" onclick="selectSymbol('${s.symbol}')">看图</button>
-              <button type="button" class="btn-ghost btn-xs" onclick="controlLiveStrategy('${escapeHtml(s.strategy_id)}', '${toggleAct}')">${toggleTxt}</button>
+              <button type="button" class="btn-ghost btn-xs" onclick="controlLiveStrategy('${escapeHtml(s.strategy_id)}', '${toggleAct}')" ${s.entry_order_id && ["TRIGGERED", "STOPPED"].includes(s.status) ? "hidden" : ""}>${toggleTxt}</button>
               <button type="button" class="btn-ghost btn-xs" onclick="controlLiveStrategy('${escapeHtml(s.strategy_id)}', 'close_and_stop')" ${s.status === "STOPPED" ? "disabled" : ""}>平仓</button>
               <button type="button" class="btn-ghost btn-xs" onclick="controlLiveStrategy('${escapeHtml(s.strategy_id)}', 'delete')">移除</button>
             </div>

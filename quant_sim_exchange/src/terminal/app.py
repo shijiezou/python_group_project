@@ -82,6 +82,15 @@ class OrderRequestModel(BaseModel):
     stop_loss_price: float | None = Field(default=None, gt=0.0)
 
 
+class AmendOrderRequestModel(BaseModel):
+    market_id: int = Field(ge=0)
+    account_id: int = Field(default=1, ge=1)
+    order_id: int = Field(gt=0)
+    expected_open_qty: int = Field(strict=True, gt=0, lt=2**63)
+    qty: int = Field(strict=True, gt=0, lt=2**63)
+    price: float = Field(gt=0, lt=2**63 / PRICE_SCALE, allow_inf_nan=False)
+
+
 class CredentialsModel(BaseModel):
     username: str = Field(min_length=3, max_length=32, pattern=r"^[\w.-]+$")
     password: str = Field(min_length=8, max_length=128)
@@ -611,7 +620,7 @@ app = FastAPI(
 @app.middleware("http")
 async def checkpoint_after_write(request: Request, call_next):
     response = await call_next(request)
-    trading_paths = ("/api/order/cancel_all", "/api/cancel", "/api/live_strategies", "/api/bots/settings",
+    trading_paths = ("/api/order/cancel_all", "/api/order/amend", "/api/cancel", "/api/live_strategies", "/api/bots/settings",
                      "/api/shock", "/api/sim/", "/api/snapshots/load")
     changes_market = request.url.path == "/api/order" or request.url.path.startswith(trading_paths)
     if request.method in {"POST", "PUT", "DELETE"} and response.status_code < 400 and changes_market:
@@ -971,6 +980,8 @@ async def get_account(account_id: int, symbol: str | None = None) -> dict[str, A
         o["price"] = round(o["price_tick"] / PRICE_SCALE, 4)
         o["frozen_cash_cny"] = round(o["frozen_cash_micro"] / CASH_SCALE, 2)
         rec = lm.order_records.get(int(o["order_id"]))
+        o["ahead_qty"] = ex.queue_ahead_qty(o["order_id"])
+        o["can_amend"] = bool(rec and rec.can_amend)
         o["orig_qty"] = rec.qty if rec else o["open_qty"]
         o["filled_qty"] = max(0, o["orig_qty"] - o["open_qty"])
         o["order_type"] = rec.order_type if rec else "LIMIT"
@@ -1079,13 +1090,43 @@ async def preview_order(req: OrderRequestModel) -> dict[str, Any]:
 
 @app.post("/api/order")
 async def post_order(req: OrderRequestModel) -> dict[str, Any]:
+    return submit_manual_order(req)
+
+
+@app.post("/api/order/amend")
+async def amend_order(req: AmendOrderRequestModel) -> dict[str, Any]:
+    validate_market(req.market_id)
+    lm = state.arena.live_manager
+    lm.ingest_hub_trades(state.arena)
+    old = lm.order_records.get(req.order_id)
+    if not old or old.account_id != req.account_id or not old.can_amend:
+        raise HTTPException(status_code=409, detail="原委托已结束或不支持改单")
+    ticket = OrderRequestModel(
+        market_id=req.market_id, account_id=old.account_id, symbol=old.symbol, side=old.side,
+        order_type=old.order_type, tif=old.tif, stp_mode=old.stp_mode, price=req.price, qty=req.qty,
+    )
+    return submit_manual_order(ticket, req)
+
+
+def submit_manual_order(req: OrderRequestModel, amendment: AmendOrderRequestModel | None = None) -> dict[str, Any]:
     parameters = order_parameters(req)
+    lm = state.arena.live_manager
+    ex = state.arena.exchange
     oid = state.arena.next_order_id()
     ts_ord = state.order_time_ns()
     t_in_ns = time.perf_counter_ns()
-    rc = state.arena.exchange.submit_order(order_id=oid, ts_ns=ts_ord, **parameters)
+    if amendment is None:
+        rc = ex.submit_order(order_id=oid, ts_ns=ts_ord, **parameters)
+    else:
+        if parameters["price_tick"] / PRICE_SCALE != req.price:
+            raise HTTPException(status_code=422, detail="价格不符合最小报价单位")
+        try:
+            rc = ex.replace_order(old_id=amendment.order_id, expected_open_qty=amendment.expected_open_qty,
+                                  order_id=oid, ts_ns=ts_ord, **parameters)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     t_core_ns = time.perf_counter_ns()
-    state.arena.live_manager.register_order(
+    lm.register_order(
         order_id=oid,
         account_id=req.account_id,
         symbol=req.symbol,
@@ -1096,17 +1137,26 @@ async def post_order(req: OrderRequestModel) -> dict[str, Any]:
         qty=req.qty,
         status_code=rc,
         ts_ns=ts_ord,
+        stp_mode=req.stp_mode,
     )
+    attached_guard_id = None
+    if amendment is not None:
+        # Transfer before consuming the old order's cancellation event.
+        for guard in lm.strategies.values():
+            if guard.entry_order_id == amendment.order_id and guard.status in ("RUNNING", "PAUSED"):
+                guard.prior_filled_qty += lm.order_records[amendment.order_id].filled_qty
+                guard.entry_order_id = oid
+                guard.name = f"止盈止损盯盘 · #{oid}"
+                attached_guard_id = guard.strategy_id
+                break
     state.arena.hub.ingest_from_exchange(emit_snapshots=True)
     t_hub_ns = time.perf_counter_ns()
     state.latency_tracker.record_order_ingress(oid, t_in_ns, t_core_ns, t_hub_ns)
-    state.arena.live_manager.ingest_hub_trades(state.arena)
+    lm.ingest_hub_trades(state.arena)
 
-    attached_guard_id: str | None = None
-    rec_after = state.arena.live_manager.order_records.get(oid)
-    guard_qty = req.qty if rc in (1, 2, 3) else (rec_after.filled_qty if (rc == 4 and rec_after) else 0)
-    if guard_qty > 0 and (req.take_profit_price is not None or req.stop_loss_price is not None):
-        guard = state.arena.live_manager.create_strategy(
+    guard_qty = lm.order_records[oid].filled_qty
+    if (rc in (1, 2, 3) or guard_qty > 0) and (req.take_profit_price is not None or req.stop_loss_price is not None):
+        guard = lm.create_strategy(
             template="tp_sl_guard",
             symbol=req.symbol,
             account_id=req.account_id,
@@ -1118,6 +1168,8 @@ async def post_order(req: OrderRequestModel) -> dict[str, Any]:
                 "stop_loss_price": req.stop_loss_price,
             },
         )
+        guard.entry_order_id = oid
+        lm.sync_attached_guards()
         attached_guard_id = guard.strategy_id
 
     status_labels = {
@@ -1214,6 +1266,9 @@ async def control_live_strategy(strategy_id: str, req: LiveStrategyActionModel) 
     inst = lm.strategies.get(strategy_id)
     if inst is None:
         raise HTTPException(status_code=404, detail=f"策略实例不存在：{strategy_id}")
+    if (inst.entry_order_id is not None and inst.status in ("TRIGGERED", "STOPPED")
+            and req.action in ("pause", "resume")):
+        raise HTTPException(status_code=409, detail="这笔委托的止盈止损已结束")
 
     now_ns = state.order_time_ns()
     sym = inst.symbol
