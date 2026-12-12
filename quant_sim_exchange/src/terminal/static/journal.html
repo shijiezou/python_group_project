@@ -4,69 +4,127 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>交易复盘 · SIMEX</title>
-  <link rel="stylesheet" href="/static/journal.css">
+  <link rel="stylesheet" href="/static/terminal.css?v=20261212-2">
+  <link rel="stylesheet" href="/static/journal.css?v=20261212-2">
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/theme.js" defer></script>
-  <script src="/static/journal-charts.js" defer></script>
-  <script src="/static/journal.js" defer></script>
+  <script src="/static/journal-charts.js?v=20261212-2" defer></script>
+  <script src="/static/journal.js?v=20261212-2" defer></script>
   <script src="/static/account.js" defer></script>
 </head>
 <body>
-  <header class="topbar"><div class="topbar-inner">
-    <a class="brand" href="/">SIMEX <span>模拟交易所</span></a>
-    <nav aria-label="工作区"><a href="/">首页</a><a href="/terminal">模拟交易</a><a href="/terminal#backtest">策略回测</a><a href="/journal" aria-current="page">交易复盘</a><a href="/game">久留美模拟器</a></nav>
-    <select id="simexTheme" class="theme-picker" aria-label="界面主题"><option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option></select>
-  </div></header>
-  <main>
-    <div class="page-heading"><div><h1>交易复盘</h1></div><span id="recordingState" class="badge">正在读取记录状态</span></div>
-    <section class="panel" aria-labelledby="sessionsTitle">
-      <div class="section-heading"><h2 id="sessionsTitle">实验记录</h2><button id="refresh" type="button">刷新记录</button></div>
-      <div class="session-controls">
-        <label class="session-picker">查看实验<select id="sessionSelect" aria-label="选择实验"><option>正在加载…</option></select></label>
-        <form id="newSessionForm"><label>新实验名称<input id="sessionLabel" required maxlength="80" placeholder="记录名称"></label><button class="primary" type="submit">新建记录</button></form>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/" aria-label="SIMEX 首页">
+        <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
+        <strong>SIMEX</strong>
+        <span class="brand-name">模拟交易所</span>
+      </a>
+      <nav class="nav-group" aria-label="工作区">
+        <a href="/" class="nav-btn">首页</a>
+        <a href="/terminal" class="nav-btn">模拟交易</a>
+        <a href="/terminal#backtest" class="nav-btn">策略回测</a>
+        <a href="/journal" class="nav-btn active" aria-current="page">交易复盘</a>
+        <a href="/game" class="nav-btn">久留美模拟器</a>
+      </nav>
+      <div class="top-tools">
+        <select id="simexTheme" class="theme-picker" aria-label="界面主题">
+          <option value="dark">深色</option><option value="light">浅色</option><option value="system">跟随系统</option>
+        </select>
+        <span class="tag" title="WebSocket 行情连接"><span id="wsDot" class="dot dot-amber"></span><span id="wsLabel">连接中</span></span>
+        <button type="button" class="btn-ghost cmd-trigger" id="cmdTrigger" aria-haspopup="dialog">
+          <span class="search-icon" aria-hidden="true"></span>快捷命令 <kbd>Ctrl K</kbd>
+        </button>
       </div>
-    </section>
-    <form id="filterForm" class="panel">
-      <div class="section-heading"><h2>筛选</h2></div>
-      <div class="filters">
-        <label>股票<select id="filterSymbol"><option value="">全部股票</option></select></label>
-        <label>来源<select id="filterSource"><option value="">全部来源</option><option value="MANUAL">手动交易</option><option value="STRATEGY">自动策略</option><option value="UNKNOWN">接续挂单（来源未知）</option></select></label>
-        <label>策略<select id="filterStrategy"><option value="">全部策略</option></select></label>
-        <label>账户<select id="filterAccount"><option value="">全部账户</option><option value="1">账户 #1</option><option value="2">账户 #2</option><option value="3">账户 #3</option><option value="4">账户 #4</option><option value="5">账户 #5</option><option value="6">账户 #6</option><option value="7">账户 #7</option><option value="8">账户 #8</option><option value="9">账户 #9</option></select></label>
-        <label>事件<select id="filterEvent"><option value="">全部事件</option><option value="ORDER">提交委托</option><option value="FILL">成交</option><option value="CANCEL">撤单</option><option value="CARRY">接续挂单</option><option value="STRATEGY">策略配置</option><option value="CONFIG">市场设置</option></select></label>
-        <label>开始时间（本机）<input id="filterStart" type="datetime-local" step="1"></label>
-        <label>结束时间（本机）<input id="filterEnd" type="datetime-local" step="1"></label>
-        <div class="filter-actions"><button type="submit" class="primary">应用筛选</button><button id="clearFilters" type="button">清空</button></div>
-      </div>
-    </form>
-    <p id="status" role="status" aria-live="polite"></p>
-    <div class="metrics" aria-label="当前筛选的统计">
-      <div><span>新提交委托</span><strong id="statOrders">—</strong><small id="statCarried">接续挂单 — 笔</small></div>
-      <div><span>成交记录</span><strong id="statFills">—</strong><small id="statQty">成交 — 股</small></div>
-      <div><span>撤单事件</span><strong id="statCancels">—</strong></div>
-      <div><span>成交额（元）</span><strong id="statTurnover">—</strong></div>
-      <div><span>手续费（元）</span><strong id="statFees">—</strong></div>
     </div>
-    <section class="analytics-section" aria-labelledby="analyticsTitle">
-      <div class="section-heading"><div><h2 id="analyticsTitle">成交分析</h2></div><span id="analyticsScope" class="muted"></span></div>
-      <div class="analytics-grid">
-        <section class="panel chart-panel"><div class="section-heading"><h3 id="trendTitle">累计成交金额</h3><div class="chart-switch" role="group" aria-label="走势指标"><button type="button" data-chart-metric="turnover" aria-pressed="true">成交额</button><button type="button" data-chart-metric="cash" aria-pressed="false">净收支</button></div></div><div id="turnoverChart" class="journal-chart"></div><p id="turnoverReadout" class="chart-readout" aria-live="polite" hidden></p></section>
-        <section class="panel chart-panel"><div class="section-heading"><h3>买卖成交金额</h3><span class="muted">不含手续费 · 元</span></div><div id="sideChart" class="bar-chart"></div></section>
-        <section class="panel chart-panel"><div class="section-heading"><h3>各股票成交分布</h3></div><div id="symbolChart" class="bar-chart"></div></section>
-        <section class="panel chart-panel"><div class="section-heading"><h3>累计手续费</h3><span class="muted">金额 / 元</span></div><div id="feeChart" class="journal-chart"></div><p id="feeReadout" class="chart-readout" aria-live="polite" hidden></p></section>
+  </header>
+  <main class="workspace">
+    <header class="page-heading"><h1>交易复盘</h1></header>
+    <div class="nav-group review-nav" role="group" aria-label="复盘内容">
+      <button type="button" class="nav-btn active" aria-pressed="true" aria-controls="overview">成交分析</button>
+      <button type="button" class="nav-btn" aria-pressed="false" aria-controls="bill">交易账单</button>
+      <button type="button" class="nav-btn" aria-pressed="false" aria-controls="events">委托与事件</button>
+    </div>
+    <section class="panel" aria-labelledby="sessionsTitle">
+      <header class="panel-header">
+        <h2 class="panel-title" id="sessionsTitle">复盘设置</h2>
+        <span class="panel-sub" id="recordingState">正在读取记录状态</span>
+      </header>
+      <div class="review-config">
+        <fieldset>
+          <legend>实验记录</legend>
+          <label><span class="field-label">查看实验</span>
+            <select class="select" id="sessionSelect"><option>正在加载…</option></select>
+          </label>
+          <form id="newSessionForm">
+            <label><span class="field-label">新实验名称</span>
+              <input class="input" id="sessionLabel" required maxlength="80" placeholder="记录名称">
+            </label>
+            <button class="btn-ghost" type="submit">新建记录</button>
+          </form>
+        </fieldset>
+        <form id="filterForm">
+          <fieldset>
+            <legend>筛选条件</legend>
+            <div class="filters">
+              <label><span class="field-label">股票</span><select class="select" id="filterSymbol"><option value="">全部股票</option></select></label>
+              <label><span class="field-label">来源</span><select class="select" id="filterSource"><option value="">全部来源</option><option value="MANUAL">手动交易</option><option value="STRATEGY">自动策略</option><option value="UNKNOWN">接续挂单（来源未知）</option></select></label>
+              <label><span class="field-label">策略</span><select class="select" id="filterStrategy"><option value="">全部策略</option></select></label>
+              <label><span class="field-label">账户</span><select class="select" id="filterAccount"><option value="">全部账户</option><option value="1">账户 #1</option><option value="2">账户 #2</option><option value="3">账户 #3</option><option value="4">账户 #4</option><option value="5">账户 #5</option><option value="6">账户 #6</option><option value="7">账户 #7</option><option value="8">账户 #8</option><option value="9">账户 #9</option></select></label>
+              <label><span class="field-label">事件</span><select class="select" id="filterEvent"><option value="">全部事件</option><option value="ORDER">提交委托</option><option value="FILL">成交</option><option value="CANCEL">撤单</option><option value="CARRY">接续挂单</option><option value="STRATEGY">策略配置</option><option value="CONFIG">市场设置</option></select></label>
+            </div>
+            <div class="time-range">
+              <label><span class="field-label">开始时间（本机）</span><input class="input" id="filterStart" type="datetime-local" step="1"></label>
+              <label><span class="field-label">结束时间（本机）</span><input class="input" id="filterEnd" type="datetime-local" step="1"></label>
+            </div>
+          </fieldset>
+        </form>
+        <div class="review-actions">
+          <span class="muted" id="status" role="status" aria-live="polite"></span>
+          <div class="button-row">
+            <button class="btn-ghost" id="refresh" type="button">刷新记录</button>
+            <button class="btn-ghost" id="clearFilters" type="button">清空筛选</button>
+            <button class="btn-primary" type="submit" form="filterForm">应用筛选</button>
+          </div>
+        </div>
       </div>
     </section>
-    <section class="panel billing-panel" aria-labelledby="billTitle">
-      <div class="section-heading"><div><h2 id="billTitle">交易账单（元）</h2></div><div class="actions"><a id="billPreview" class="button primary" target="_blank" rel="noopener" aria-disabled="true">预览账单 ↗</a><a id="billHtml" class="button" aria-disabled="true">下载 HTML</a><a id="billCsv" class="button" aria-disabled="true">下载 CSV</a></div></div>
+    <div class="kpi-strip metrics" aria-label="当前筛选的统计">
+      <div class="kpi-card"><span class="kpi-name">新提交委托</span><strong class="kpi-num" id="statOrders">—</strong><small class="kpi-foot" id="statCarried">接续挂单 — 笔</small></div>
+      <div class="kpi-card"><span class="kpi-name">成交记录</span><strong class="kpi-num" id="statFills">—</strong><small class="kpi-foot" id="statQty">成交 — 股</small></div>
+      <div class="kpi-card"><span class="kpi-name">撤单事件</span><strong class="kpi-num" id="statCancels">—</strong></div>
+      <div class="kpi-card"><span class="kpi-name">成交额（元）</span><strong class="kpi-num" id="statTurnover">—</strong></div>
+      <div class="kpi-card"><span class="kpi-name">手续费（元）</span><strong class="kpi-num" id="statFees">—</strong></div>
+    </div>
+    <section class="analytics-section" id="overview" aria-labelledby="analyticsTitle">
+      <div class="analytics-heading"><h2 id="analyticsTitle" class="panel-title">成交分析</h2><span id="analyticsScope" class="muted"></span></div>
+      <div class="analytics-grid">
+        <section class="panel chart-panel"><div class="panel-header"><h3 class="panel-title" id="trendTitle">累计成交金额</h3><div class="nav-group chart-switch" role="group" aria-label="走势指标"><button type="button" class="nav-btn" data-chart-metric="turnover" aria-pressed="true">成交额</button><button type="button" class="nav-btn" data-chart-metric="cash" aria-pressed="false">净收支</button></div></div><div id="turnoverChart" class="journal-chart"></div><p id="turnoverReadout" class="chart-readout" aria-live="polite" hidden></p></section>
+        <section class="panel chart-panel"><div class="panel-header"><h3 class="panel-title">买卖成交金额</h3><span class="muted">不含手续费 · 元</span></div><div id="sideChart" class="bar-chart"></div></section>
+        <section class="panel chart-panel"><div class="panel-header"><h3 class="panel-title">各股票成交分布</h3></div><div id="symbolChart" class="bar-chart"></div></section>
+        <section class="panel chart-panel"><div class="panel-header"><h3 class="panel-title">累计手续费</h3><span class="muted">金额 / 元</span></div><div id="feeChart" class="journal-chart"></div><p id="feeReadout" class="chart-readout" aria-live="polite" hidden></p></section>
+      </div>
+    </section>
+    <section class="panel billing-panel" id="bill" hidden aria-labelledby="billTitle">
+      <div class="panel-header"><div><h2 class="panel-title" id="billTitle">交易账单（元）</h2></div><div class="actions"><a id="billPreview" class="btn-primary" target="_blank" rel="noopener" aria-disabled="true">预览账单 ↗</a><a id="billHtml" class="btn-ghost" aria-disabled="true">下载 HTML</a><a id="billCsv" class="btn-ghost" aria-disabled="true">下载 CSV</a></div></div>
       <dl class="bill-totals"><div><dt>买入支出（含手续费）</dt><dd id="billBuy">—</dd></div><div><dt>卖出收入（已扣手续费）</dt><dd id="billSell">—</dd></div><div><dt>手续费合计</dt><dd id="billFees">—</dd></div><div><dt>净收支（非盈亏）</dt><dd id="billNet">—</dd></div></dl>
     </section>
-    <section class="panel" aria-labelledby="eventsTitle">
-      <div class="section-heading"><div><h2 id="eventsTitle">事件记录</h2></div><div class="actions"><a id="csvExport" class="button" aria-disabled="true">下载 CSV</a><a id="htmlExport" class="button" aria-disabled="true">下载 HTML 报告</a></div></div>
-      <div class="table-wrap"><table><thead><tr><th>时间（本机）</th><th>事件</th><th>订单 / 账户</th><th>股票</th><th>方向</th><th>价格（元）</th><th>数量（股）</th><th>手续费（元）</th><th>来源</th><th>状态 / 原因 / 配置</th></tr></thead><tbody id="eventRows"><tr><td colspan="10" class="empty">请选择实验记录</td></tr></tbody></table></div>
-      <div class="pagination"><span id="pageMeta" class="muted"></span><div class="actions"><button id="prevPage" type="button" disabled>上一页</button><button id="nextPage" type="button" disabled>下一页</button></div></div>
-    </section>
-    <details class="panel"><summary>全部订单（不随筛选变化）</summary><div class="table-wrap"><table><thead><tr><th>订单</th><th>股票</th><th>方向</th><th>委托类型</th><th>有效方式</th><th>委托价（元）</th><th>本段委托量</th><th>本段成交量</th><th>本段撤单量</th><th>状态</th><th>接续</th></tr></thead><tbody id="orderRows"></tbody></table></div></details>
-    <details class="panel"><summary>实验配置</summary><pre id="initialConfig"></pre></details>
+    <div id="events" hidden>
+      <section class="panel" aria-labelledby="eventsTitle">
+        <div class="panel-header"><div><h2 class="panel-title" id="eventsTitle">事件记录</h2></div><div class="actions"><a id="csvExport" class="btn-ghost" aria-disabled="true">下载 CSV</a><a id="htmlExport" class="btn-ghost" aria-disabled="true">下载 HTML 报告</a></div></div>
+        <div class="table-wrap"><table><thead><tr><th>时间（本机）</th><th>事件</th><th>订单 / 账户</th><th>股票</th><th>方向</th><th>价格（元）</th><th>数量（股）</th><th>手续费（元）</th><th>来源</th><th>状态 / 原因 / 配置</th></tr></thead><tbody id="eventRows"><tr><td colspan="10" class="empty">请选择实验记录</td></tr></tbody></table></div>
+        <div class="pagination"><span id="pageMeta" class="muted"></span><div class="actions"><button class="btn-ghost" id="prevPage" type="button" disabled>上一页</button><button class="btn-ghost" id="nextPage" type="button" disabled>下一页</button></div></div>
+      </section>
+      <details class="panel"><summary class="panel-title">全部订单（不随筛选变化）</summary><div class="table-wrap"><table><thead><tr><th>订单</th><th>股票</th><th>方向</th><th>委托类型</th><th>有效方式</th><th>委托价（元）</th><th>本段委托量</th><th>本段成交量</th><th>本段撤单量</th><th>状态</th><th>接续</th></tr></thead><tbody id="orderRows"></tbody></table></div></details>
+      <details class="panel"><summary class="panel-title">实验配置</summary><pre id="initialConfig"></pre></details>
+    </div>
   </main>
+  <dialog id="cmdBackdrop" class="cmd-dialog" aria-label="快捷命令">
+    <div class="cmd-input-row">
+      <input id="cmdInput" class="input" type="search" aria-label="搜索复盘命令" placeholder="输入标的代码或命令" autofocus>
+      <kbd>Esc</kbd>
+    </div>
+    <div id="cmdList" class="cmd-list"></div>
+  </dialog>
 </body>
 </html>

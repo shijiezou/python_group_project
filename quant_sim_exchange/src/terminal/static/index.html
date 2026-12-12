@@ -5,92 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SIMEX · 模拟交易所</title>
   <script>if (new URLSearchParams(location.search).get("view") === "kurumi-chart") document.documentElement.dataset.gameChart = "";</script>
+  <link rel="stylesheet" href="/static/terminal.css">
   <style>
-    :root {
-      color-scheme: dark;
-      --ground: #0a0a0b;
-      --panel: #111112;
-      --raised: #19191b;
-      --line: #2c2c30;
-      --rule: #242427;
-      --ink: #f0eff2;
-      --muted: #a2a2ab;
-      --accent: #a6aaf2;
-      --action: #414a9b;
-      --color-red: #f58288;
-      --color-green: #69c9a0;
-      --color-amber: #e6ba70;
-      --text-100: var(--ink);
-      --text-75: #c4c4cb;
-      --text-50: var(--muted);
-      --text-40: var(--muted);
-      --text-30: var(--muted);
-      --radius: 8px;
-      --gap: 12px;
-      font: 13px/1.5 Inter, "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
-      font-variant-numeric: tabular-nums;
-      background: var(--ground);
-      color: var(--ink);
-    }
-
-    *, *::before, *::after { box-sizing: border-box; }
-    body, h1, h2, p, dl, dd { margin: 0; }
-    button, input, select { font: inherit; color: inherit; }
-    button { cursor: pointer; }
-    button:disabled { cursor: default; opacity: .46; }
-    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-    [hidden] { display: none !important; }
-    .muted, .panel-sub, .field-hint { color: var(--muted); font-size: 12px; }
-    .num-right { text-align: right; }
-    .px-up { color: var(--color-red); }
-    .px-down { color: var(--color-green); }
     .text-button { border: 0; background: transparent; padding: 0; text-align: left; }
     .text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-    .topbar { border-bottom: 1px solid var(--line); }
-    .topbar-inner, .workspace {
-      width: min(100%, 1440px);
-      margin-inline: auto;
-      padding-inline: 14px;
-    }
-    .topbar-inner { display: flex; align-items: center; min-height: 56px; gap: 32px; }
-    .brand { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
-    .brand-symbol {
-      display: grid; align-items: center; justify-items: end; gap: 3px; width: 18px; flex: 0 0 18px;
-      transform: skewY(-11deg);
-    }
-    .brand-symbol i { height: 2px; width: 18px; background: var(--accent); }
-    .brand-symbol i:nth-child(1) { width: 10px; }
-    .brand-symbol i:nth-child(2) { width: 14px; }
-    .brand strong { font-size: 15px; font-weight: 650; }
-    .brand-name { color: var(--muted); font-size: 12px; }
-    .nav-group, .top-tools, .status-line, .button-row { display: flex; align-items: center; gap: 12px; }
-    .top-tools { margin-left: auto; gap: 16px; }
-    .nav-btn, .side-opt {
-      border: 0; background: transparent; color: var(--muted); position: relative;
-      padding: 5px 0; min-height: 30px; white-space: nowrap; font-weight: 550;
-    }
-    .nav-btn.active, .nav-btn:hover, .side-opt:hover, .side-opt[aria-pressed="true"] { color: var(--ink); }
-    .nav-btn.active::after, .side-opt[aria-pressed="true"]::after {
-      content: ""; position: absolute; inset: auto 0 0; height: 1px; background: var(--accent);
-    }
-    .topbar nav { align-self: stretch; gap: 22px; }
-    .topbar nav .nav-btn { align-self: stretch; }
-    .status-line, .tag { color: var(--muted); font-size: 12px; white-space: nowrap; }
-    .tag { display: inline-flex; align-items: center; gap: 6px; }
-    .dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
-    .dot-green { background: var(--color-green); }
-    .dot-amber { background: var(--color-amber); }
-    .dot-red { background: var(--color-red); }
-
-    .workspace { padding-top: 22px; padding-bottom: 28px; }
     .view-section:not(.active) { display: none; }
-    .page-heading {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 12px 20px; margin-bottom: 15px; flex-wrap: wrap;
-    }
-    .page-heading h1 { font-size: 24px; font-weight: 640; line-height: 1.25; letter-spacing: -.02em; }
-    .page-heading p { margin-top: 5px; }
     .replay-panel { margin-bottom: var(--gap); }
     .replay-form {
       display: grid; grid-template-columns: minmax(180px, 2fr) repeat(4, minmax(105px, 1fr));
@@ -153,16 +73,6 @@
     .depth-panel { grid-area: depth; display: flex; flex-direction: column; }
     .ticket-panel { grid-area: ticket; display: flex; flex-direction: column; }
 
-    .panel {
-      min-width: 0; border: 1px solid var(--line); border-radius: var(--radius);
-      background: var(--panel);
-    }
-    .panel-header {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px 12px;
-      min-height: 40px; padding: 6px 12px; border-bottom: 1px solid var(--rule); flex-wrap: wrap;
-    }
-    .panel-title { font-size: 13px; font-weight: 640; }
-    .panel-header .nav-group { gap: 14px; }
     .instrument { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
     .quote-price { font-size: 24px; font-weight: 660; line-height: 1.1; letter-spacing: -.025em; }
 
@@ -207,19 +117,11 @@
     .kline-tooltip dt { color: var(--muted); }
     .kline-tooltip dd { font-weight: 550; }
 
-    .table-wrap { overflow: auto; }
-    .table-wrap:focus-visible { outline-offset: -2px; }
-    table { width: 100%; border-collapse: collapse; white-space: nowrap; }
-    th, td { text-align: left; padding: 6px 12px; font-size: 12px; height: 31px; }
-    th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel); z-index: 1; }
-    td { font-size: 12.5px; border-top: 1px solid var(--rule); }
     .tape-scroll { height: 454px; }
     .account-values { display: flex; gap: 5px 14px; flex-wrap: wrap; }
     .account-values strong { color: var(--ink); font-weight: 550; }
     .selected-row { background: var(--raised); }
     .selected-row > :first-child { box-shadow: inset 2px 0 var(--accent); }
-    .empty { color: var(--muted); padding: 14px 13px; text-align: left; }
-    .table-wrap .empty { height: 44px; }
 
     /* Real-Exchange Order Book + Bid/Ask Ratio Bar */
     .ob-row, .ob-head {
@@ -356,25 +258,6 @@
       display: flex; justify-content: space-between; align-items: center;
       gap: 4px 8px; min-height: 22px; margin-bottom: 3px; flex-wrap: wrap;
     }
-    .field-label { color: var(--text-75); font-size: 13px; font-weight: 550; }
-    .input, .select, .btn-ghost, .btn-primary, .chip-btn {
-      min-height: 32px; border: 1px solid var(--line); border-radius: var(--radius);
-      background: var(--raised); padding: 5px 9px;
-    }
-    .input, .select { width: 100%; min-width: 0; }
-    .input { appearance: textfield; }
-    .input::-webkit-inner-spin-button, .input::-webkit-outer-spin-button { appearance: none; margin: 0; }
-    .input:disabled, .select:disabled { opacity: .55; }
-    .btn-ghost, .chip-btn { background: transparent; color: var(--text-75); }
-    .btn-ghost:not(:disabled):hover, .chip-btn:not(:disabled):hover { background: var(--raised); color: var(--ink); }
-    .btn-xs { min-height: 23px; padding: 2px 7px; font-size: 12px; }
-    .btn-primary {
-      background: linear-gradient(180deg, #5e6ad2 0%, #4e5ac0 100%);
-      color: #fff; border-color: rgba(255, 255, 255, .12); font-weight: 620;
-      transition: opacity 150ms ease;
-    }
-    .btn-primary:not(:disabled):hover { opacity: .88; }
-    .btn-primary:not(:disabled):active { opacity: .75; }
     .stepper-group { display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; gap: 4px; }
     .stepper-group > button { padding-inline: 0; font-size: 16px; }
     .quick-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 5px; }
@@ -483,14 +366,6 @@
       .compare-range { grid-template-columns: repeat(2, minmax(0, 1fr)) max-content; }
       .compare-range-label { grid-column: 1 / -1; }
     }
-    .kpi-strip {
-      display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: var(--gap);
-      border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel);
-    }
-    .kpi-card { padding: 10px 12px; min-width: 0; }
-    .kpi-card + .kpi-card { border-left: 1px solid var(--rule); }
-    .kpi-num { font-size: 23px; line-height: 1.2; font-weight: 600; margin-block: 3px; overflow-wrap: anywhere; }
-    .kpi-name, .kpi-foot { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
     .bt-charts-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: var(--gap); margin-bottom: var(--gap); }
     .bt-table tbody tr:hover, .account-panel tbody tr:hover { background: var(--raised); }
 
@@ -585,20 +460,12 @@
         grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
         grid-template-areas: "market market" "ticket depth" "blotter blotter";
       }
-      .kpi-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .kpi-card:nth-child(4) { border-left: 0; }
-      .kpi-card:nth-child(n+4) { border-top: 1px solid var(--rule); }
       .asset-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .sim-dock-grid { grid-template-columns: minmax(0, 1fr); }
       .blotter-header { grid-template-columns: minmax(0, 1fr); row-gap: 5px; padding-bottom: 5px; }
     }
     @media (max-width: 640px) {
-      .topbar-inner, .workspace { padding-inline: 12px; }
-      .topbar-inner { min-height: 47px; gap: 0 10px; flex-wrap: wrap; padding-top: 7px; }
-      .topbar nav { order: 3; width: 100%; min-height: 38px; }
-      .top-tools { gap: 8px; }
       .cmd-trigger kbd { display: none; }
-      .workspace { padding-top: 12px; }
       .ticker-strip { grid-template-columns: repeat(min(2, var(--ticker-columns, 4)), minmax(0, 1fr)); }
       .ticker-card { padding: 8px 10px; }
       .ticker-card.active::after { left: 10px; }
@@ -612,17 +479,12 @@
       .tape-scroll { height: 280px; }
       .mobile-order-link { display: inline-flex; align-items: center; text-decoration: none; }
       #orderForm { scroll-margin-top: 8px; }
-      .kpi-strip, .asset-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .kpi-card:nth-child(n+3) { border-top: 1px solid var(--rule); }
-      .kpi-card:nth-child(odd) { border-left: 0; }
-      .kpi-card:nth-child(even) { border-left: 1px solid var(--rule); }
+      .asset-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .bt-charts-row { grid-template-columns: minmax(0, 1fr); }
       .bt-actions { width: 100%; }
       .bt-actions .select, .bt-actions .btn-primary { flex: 1 1 auto; }
       .ob-row { height: 24px; }
-      .btn-xs, .chip-btn { min-height: 27px; }
     }
-    @media (prefers-reduced-motion: reduce) { .btn-primary { transition: none; } }
   </style>
   <link rel="stylesheet" href="/static/theme.css">
   <script src="/static/theme.js" defer></script>
@@ -631,17 +493,17 @@
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <a class="brand" href="/" aria-label="SIMEX 首页" style="color:inherit; text-decoration:none;">
+      <a class="brand" href="/" aria-label="SIMEX 首页">
         <span class="brand-symbol" aria-hidden="true"><i></i><i></i><i></i></span>
         <strong>SIMEX</strong>
         <span class="brand-name">模拟交易所</span>
       </a>
       <nav class="nav-group" aria-label="工作区">
-        <a href="/" class="nav-btn" style="text-decoration:none;">首页</a>
+        <a href="/" class="nav-btn">首页</a>
         <button type="button" id="navLiveBtn" class="nav-btn active" aria-current="page" onclick="switchView('live')">模拟交易</button>
         <button type="button" id="navBtBtn" class="nav-btn" onclick="switchView('backtest')">策略回测</button>
-        <a href="/journal" class="nav-btn" style="text-decoration:none;">交易复盘</a>
-        <a id="kurumiNav" href="/game" class="nav-btn" style="text-decoration:none; display:inline-flex; align-items:center;">久留美模拟器</a>
+        <a href="/journal" class="nav-btn">交易复盘</a>
+        <a id="kurumiNav" href="/game" class="nav-btn">久留美模拟器</a>
       </nav>
       <div class="top-tools">
         <select id="simexTheme" class="theme-picker" aria-label="界面主题">
