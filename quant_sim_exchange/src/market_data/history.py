@@ -206,13 +206,17 @@ class HistoryStore:
 
     def chart_bars(self, symbol: str, interval: str, before: int, limit: int) -> list[dict]:
         """Read completed candles, filling missing target periods from finer cached candles."""
-        if not self.path.is_file():
+        if self.seed_path is not None:
+            connection = self.connect()
+        elif self.path.is_file():
+            connection = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)
+        else:
             return []
         periods = CHART_PERIODS[interval]
         target_period = periods[0]
         seconds = 86400 if interval == "1d" else PERIOD_CODES[target_period] * 60
         candles: dict[int, HistoricalBar] = {}
-        with closing(sqlite3.connect(f"{self.path.resolve().as_uri()}?mode=ro", uri=True)) as db, db:
+        with closing(connection) as db:
             for period in periods:
                 source_seconds = PERIOD_CODES[period] * 60
                 count = 1 if period == target_period else seconds // source_seconds

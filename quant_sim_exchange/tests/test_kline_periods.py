@@ -70,6 +70,7 @@ def test_replay_long_candles_follow_completed_source_bars_and_skip_lunch() -> No
 
 def test_chart_history_prefers_cached_periods_and_aggregates_only_completed_bars(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(terminal, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(terminal, "bundled_history_path", lambda: None)
     cache = tmp_path / "replay" / "sina.sqlite3"
     with closing(HistoryStore(cache).connect()) as db, db:
         rows = [
@@ -98,3 +99,22 @@ def test_chart_history_prefers_cached_periods_and_aggregates_only_completed_bars
         daily = client.get(path, params={"interval": "1d", "before": china_stamp(26, 15, 0)}).json()["bars"]
         assert (daily[0]["time"], daily[0]["end_time"]) == (china_stamp(26, 0, 0), china_stamp(26, 15, 0))
         assert client.get("/api/history/chart/510300.SH?interval=1d").json()["bars"] == []
+
+
+def test_first_chart_request_loads_bundled_history_into_new_profile(tmp_path: Path, monkeypatch) -> None:
+    profile = tmp_path / "first-profile"
+    seed = tmp_path / "bundled.sqlite3"
+    monkeypatch.setattr(terminal, "DATA_DIR", profile)
+    monkeypatch.setattr(terminal, "bundled_history_path", lambda: seed)
+    end = china_stamp(26, 15, 0)
+    with closing(HistoryStore(seed).connect()) as db, db:
+        db.execute("INSERT INTO instruments VALUES (?, ?)", (SYMBOL, SYMBOL))
+        db.execute("INSERT INTO bars VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   ("1d", SYMBOL, end, 100_000, 101_000, 99_000, 100_500, 200))
+
+    assert not profile.exists()
+    with closing(TestClient(terminal.app)) as client:
+        response = client.get(f"/api/history/chart/{SYMBOL}", params={"interval": "1d", "before": end})
+        assert response.status_code == 200
+        assert [(bar["end_time"], bar["close"]) for bar in response.json()["bars"]] == [(end, 10.05)]
+    assert (profile / "replay" / "sina.sqlite3").is_file()
